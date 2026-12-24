@@ -1,0 +1,103 @@
+package com.example.data.local
+
+import android.content.Context
+import android.util.Base64
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AppLanguage
+import com.example.model.CompressionPreset
+import com.example.model.ReadingTheme
+import com.example.model.ThemeMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.security.MessageDigest
+import java.security.SecureRandom
+
+private val Context.folioDataStore: DataStore<Preferences> by preferencesDataStore(name = "foliopdf_prefs")
+
+data class UserPreferences(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val language: AppLanguage = AppLanguage.ENGLISH,
+    val defaultReadingTheme: ReadingTheme = ReadingTheme.PAPER,
+    val defaultCompression: CompressionPreset = CompressionPreset.BALANCED,
+    val hasPin: Boolean = false,
+    val pinHash: String = "",
+    val pinSalt: String = ""
+)
+
+class PreferencesRepository(private val context: Context) {
+    private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val LANGUAGE = stringPreferencesKey("language")
+        val READING_THEME = stringPreferencesKey("reading_theme")
+        val COMPRESSION = stringPreferencesKey("compression")
+        val PIN_HASH = stringPreferencesKey("pin_hash")
+        val PIN_SALT = stringPreferencesKey("pin_salt")
+    }
+
+    val preferencesFlow: Flow<UserPreferences> = context.folioDataStore.data.map { prefs ->
+        val hash = prefs[Keys.PIN_HASH].orEmpty()
+        val salt = prefs[Keys.PIN_SALT].orEmpty()
+        UserPreferences(
+            themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+                ?: ThemeMode.SYSTEM,
+            language = prefs[Keys.LANGUAGE]?.let { runCatching { AppLanguage.valueOf(it) }.getOrNull() }
+                ?: AppLanguage.ENGLISH,
+            defaultReadingTheme = prefs[Keys.READING_THEME]?.let { runCatching { ReadingTheme.valueOf(it) }.getOrNull() }
+                ?: ReadingTheme.PAPER,
+            defaultCompression = prefs[Keys.COMPRESSION]?.let { runCatching { CompressionPreset.valueOf(it) }.getOrNull() }
+                ?: CompressionPreset.BALANCED,
+            hasPin = hash.isNotBlank() && salt.isNotBlank(),
+            pinHash = hash,
+            pinSalt = salt
+        )
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.folioDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setLanguage(language: AppLanguage) {
+        context.folioDataStore.edit { it[Keys.LANGUAGE] = language.name }
+    }
+
+    suspend fun setDefaultReadingTheme(theme: ReadingTheme) {
+        context.folioDataStore.edit { it[Keys.READING_THEME] = theme.name }
+    }
+
+    suspend fun setDefaultCompression(preset: CompressionPreset) {
+        context.folioDataStore.edit { it[Keys.COMPRESSION] = preset.name }
+    }
+
+    suspend fun setPin(pin: String) {
+        val saltBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val saltB64 = Base64.encodeToString(saltBytes, Base64.NO_WRAP)
+        val hashB64 = hashPin(pin, saltB64)
+        context.folioDataStore.edit {
+            it[Keys.PIN_SALT] = saltB64
+            it[Keys.PIN_HASH] = hashB64
+        }
+    }
+
+    suspend fun clearPin() {
+        context.folioDataStore.edit {
+            it.remove(Keys.PIN_SALT)
+            it.remove(Keys.PIN_HASH)
+        }
+    }
+
+    fun verifyPin(pin: String, prefs: UserPreferences): Boolean {
+        if (!prefs.hasPin) return true
+        return hashPin(pin, prefs.pinSalt) == prefs.pinHash
+    }
+
+    private fun hashPin(pin: String, saltB64: String): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        md.update(Base64.decode(saltB64, Base64.NO_WRAP))
+        val digest = md.digest(pin.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(digest, Base64.NO_WRAP)
+    }
+}
