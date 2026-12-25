@@ -29,6 +29,13 @@ concurrency:
   group: android-apk-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  JAVA_VERSION: "21"
+  COMPILE_SDK_DIR: "android-37.0"
+  COMPILE_SDK_PKG: "platforms;android-37.0"
+  BUILD_TOOLS_DIR: "37.0.0"
+  BUILD_TOOLS_PKG: "build-tools;37.0.0"
+
 jobs:
   build-debug:
     name: Build Debug APK
@@ -42,24 +49,72 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: ${{ env.JAVA_VERSION }}
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
 
-      - name: Ensure Android SDK Platform 37 is installed
+      - name: Install Android SDK Platform 37.0 & Build-Tools 37.0.0
+        shell: bash
         run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+
+          # Accept all licenses (including preview/beta channels if required)
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-37" || sdkmanager "platforms;android-36"
 
-      - name: Prepare debug keystore
+          install_pkg() {
+            local pkg="$1"
+            if yes | sdkmanager "$pkg"; then
+              return 0
+            fi
+            for ch in 1 2 3; do
+              echo "Retrying $pkg on channel $ch..."
+              if yes | sdkmanager --channel="$ch" "$pkg"; then
+                return 0
+              fi
+            done
+            return 1
+          }
+
+          if [ ! -d "$SDK_DIR/platforms/$COMPILE_SDK_DIR" ]; then
+            install_pkg "$COMPILE_SDK_PKG" || install_pkg "platforms;android-37"
+          fi
+
+          if [ ! -d "$SDK_DIR/build-tools/$BUILD_TOOLS_DIR" ]; then
+            install_pkg "$BUILD_TOOLS_PKG" || install_pkg "build-tools;36.0.0"
+          fi
+
+          echo "Installed platforms:"
+          ls -la "$SDK_DIR/platforms" || true
+          echo "Installed build-tools:"
+          ls -la "$SDK_DIR/build-tools" || true
+
+      - name: Prepare debug keystore and .env
+        shell: bash
         run: |
-          if [ -f debug.keystore ]; then
-            echo "Using existing debug.keystore"
+          set -euo pipefail
+          [ -f .env ] || touch .env
+
+          # Decode debug.keystore.base64 safely (ignoring CRLF/whitespace) or generate one
+          if [ -f debug.keystore ] && keytool -list -keystore debug.keystore -alias androiddebugkey -storepass android >/dev/null 2>&1; then
+            echo "Using existing valid debug.keystore"
           elif [ -f debug.keystore.base64 ]; then
             echo "Decoding debug.keystore from debug.keystore.base64"
-            base64 -d debug.keystore.base64 > debug.keystore
-          else
+            if tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore && \
+               keytool -list -keystore debug.keystore -alias androiddebugkey -storepass android >/dev/null 2>&1; then
+              echo "debug.keystore decoded successfully"
+            else
+              echo "Failed to decode debug.keystore.base64; generating fresh CI debug.keystore"
+              rm -f debug.keystore
+            fi
+          fi
+
+          if [ ! -f debug.keystore ]; then
             echo "Generating temporary debug.keystore for CI"
             keytool -genkeypair -v \
               -keystore debug.keystore \
@@ -75,11 +130,15 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        env:
+          GRADLE_OPTS: "-Xmx3g -XX:MaxMetaspaceSize=1g -Dorg.gradle.workers.max=2"
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Verify APK output
+        run: ls -lh app/build/outputs/apk/debug/*.apk
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
@@ -101,44 +160,80 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: ${{ env.JAVA_VERSION }}
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
 
-      - name: Ensure Android SDK Platform 37 is installed
+      - name: Install Android SDK Platform 37.0 & Build-Tools 37.0.0
+        shell: bash
         run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-37" || sdkmanager "platforms;android-36"
+
+          install_pkg() {
+            local pkg="$1"
+            if yes | sdkmanager "$pkg"; then
+              return 0
+            fi
+            for ch in 1 2 3; do
+              echo "Retrying $pkg on channel $ch..."
+              if yes | sdkmanager --channel="$ch" "$pkg"; then
+                return 0
+              fi
+            done
+            return 1
+          }
+
+          if [ ! -d "$SDK_DIR/platforms/$COMPILE_SDK_DIR" ]; then
+            install_pkg "$COMPILE_SDK_PKG" || install_pkg "platforms;android-37"
+          fi
+
+          if [ ! -d "$SDK_DIR/build-tools/$BUILD_TOOLS_DIR" ]; then
+            install_pkg "$BUILD_TOOLS_PKG" || install_pkg "build-tools;36.0.0"
+          fi
 
       - name: Validate and decode release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        shell: bash
         run: |
+          set -euo pipefail
+          [ -f .env ] || touch .env
+
           if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
             echo "::error::Missing GitHub Secrets. Set KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD in Repository Settings → Secrets and variables → Actions."
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > my-upload-key.jks
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > my-upload-key.jks
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
 
       - name: Build Release APK
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease --stacktrace
+          GRADLE_OPTS: "-Xmx3g -XX:MaxMetaspaceSize=1g -Dorg.gradle.workers.max=2"
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
       - name: Clean up keystore
         if: always()
         run: rm -f my-upload-key.jks
+
+      - name: Verify APK output
+        run: ls -lh app/build/outputs/apk/release/*.apk
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
