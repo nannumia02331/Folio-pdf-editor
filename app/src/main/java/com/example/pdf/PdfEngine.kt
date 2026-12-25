@@ -808,6 +808,49 @@ object PdfEngine {
                         }
                     }
                 }
+                AnnotationType.AUDIO_NOTE -> {
+                    val cx = ann.x1 * w
+                    val cy = ann.y1 * h
+                    val r = (ann.audioSizeRatio * w / 2f).coerceAtLeast(10f)
+                    // Soft outer ring halo
+                    canvas.drawCircle(cx, cy, r * 1.15f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb(60, Color.red(rawColor), Color.green(rawColor), Color.blue(rawColor))
+                    })
+                    // Solid colorful circle
+                    canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = rawColor
+                        style = Paint.Style.FILL
+                    })
+                    // Crisp white border
+                    canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.WHITE
+                        style = Paint.Style.STROKE
+                        strokeWidth = max(1.5f, r * 0.1f)
+                    })
+                    // Minimal microphone vector
+                    val micPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.WHITE
+                        style = Paint.Style.FILL
+                    }
+                    val strokeMic = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.WHITE
+                        style = Paint.Style.STROKE
+                        strokeWidth = max(1.2f, r * 0.11f)
+                        strokeCap = Paint.Cap.ROUND
+                    }
+                    val capW = r * 0.28f
+                    val capH = r * 0.52f
+                    canvas.drawRoundRect(
+                        RectF(cx - capW, cy - capH * 0.72f, cx + capW, cy + capH * 0.28f),
+                        capW, capW, micPaint
+                    )
+                    canvas.drawArc(
+                        RectF(cx - r * 0.44f, cy - r * 0.3f, cx + r * 0.44f, cy + r * 0.34f),
+                        0f, 180f, false, strokeMic
+                    )
+                    canvas.drawLine(cx, cy + r * 0.34f, cx, cy + r * 0.56f, strokeMic)
+                    canvas.drawLine(cx - r * 0.24f, cy + r * 0.56f, cx + r * 0.24f, cy + r * 0.56f, strokeMic)
+                }
             }
         }
     }

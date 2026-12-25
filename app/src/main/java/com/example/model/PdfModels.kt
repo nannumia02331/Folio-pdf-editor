@@ -15,7 +15,8 @@ enum class AnnotationType {
     STICKY_NOTE,
     STAMP,
     SIGNATURE,
-    REDACTION
+    REDACTION,
+    AUDIO_NOTE
 }
 
 enum class EditorTool(val labelEn: String, val labelBn: String) {
@@ -29,6 +30,7 @@ enum class EditorTool(val labelEn: String, val labelBn: String) {
     SHAPE_ARROW("Arrow", "তীর"),
     TEXT_BOX("Text", "টেক্সট"),
     STICKY_NOTE("Note", "নোট"),
+    VOICE("Voice", "ভয়েস"),
     STAMP("Stamp", "স্ট্যাম্প"),
     SIGNATURE("Sign", "স্বাক্ষর"),
     REDACT("Redact", "রিড্যাক্ট"),
@@ -93,6 +95,9 @@ data class PdfAnnotation(
     val fontSizeRatio: Float = 0.028f,
     val signatureStrokes: List<List<NormalizedPoint>> = emptyList(),
     val isTypedSignature: Boolean = false,
+    val audioPath: String = "",
+    val audioDurationMs: Long = 0L,
+    val audioSizeRatio: Float = 0.11f,
     val timestamp: Long = System.currentTimeMillis()
 )
 
@@ -127,6 +132,17 @@ val AvailableStamps = listOf(
     "URGENT" to 0xFFE05219L,
     "✓" to 0xFF1E7E63L,
     "✕" to 0xFFC62828L,
+)
+
+val VoiceBadgeColors = listOf(
+    0xFFE05219L, // Terracotta Coral
+    0xFF2D5BD6L, // Electric Cobalt
+    0xFF1E7E63L, // Emerald Green
+    0xFFE91E63L, // Vibrant Rose
+    0xFF8E24AAL, // Royal Violet
+    0xFFFF9800L, // Warm Amber
+    0xFF00897BL, // Deep Teal
+    0xFF3949ABL, // Indigo
 )
 
 fun formatFileSize(bytes: Long): String {

@@ -58,6 +58,13 @@ object AnnotationSerializer {
         put("fs", ann.fontSizeRatio.toDouble())
         put("typedSig", ann.isTypedSignature)
         put("ts", ann.timestamp)
+        if (ann.audioPath.isNotEmpty()) {
+            put("audioPath", ann.audioPath)
+            put("audioDur", ann.audioDurationMs)
+        }
+        if (ann.type == AnnotationType.AUDIO_NOTE) {
+            put("audioSz", ann.audioSizeRatio.toDouble())
+        }
         if (ann.points.isNotEmpty()) {
             put("pts", encodePointList(ann.points))
         }
@@ -81,6 +88,9 @@ object AnnotationSerializer {
             text = obj.optString("text", ""),
             fontSizeRatio = obj.optDouble("fs", 0.028).toFloat(),
             isTypedSignature = obj.optBoolean("typedSig", false),
+            audioPath = obj.optString("audioPath", ""),
+            audioDurationMs = obj.optLong("audioDur", 0L),
+            audioSizeRatio = obj.optDouble("audioSz", 0.11).toFloat().coerceIn(0.06f, 0.28f),
             timestamp = obj.optLong("ts", System.currentTimeMillis()),
             points = obj.optJSONArray("pts")?.let { decodePointList(it) }.orEmpty(),
             signatureStrokes = obj.optJSONArray("sig")?.let { decodeStrokes(it) }.orEmpty()

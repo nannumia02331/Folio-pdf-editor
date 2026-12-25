@@ -188,7 +188,21 @@ class PdfRepository(
         val srcFile = File(doc.filePath)
         val targetId = if (saveAsCopy) UUID.randomUUID().toString() else doc.id
         val outFile = File(docsDir, "$targetId.pdf")
-        if (!PdfEngine.flattenAndSavePdf(srcFile, outFile, annotations, watermark, pageNumbers)) {
+        val annotationsToBurn = if (saveAsCopy) {
+            annotations
+        } else {
+            annotations.mapValues { (_, list) ->
+                list.filterNot { it.type == com.example.model.AnnotationType.AUDIO_NOTE }
+            }
+        }
+        val preservedAudioNotes = if (saveAsCopy) {
+            emptyMap()
+        } else {
+            annotations.mapValues { (_, list) ->
+                list.filter { it.type == com.example.model.AnnotationType.AUDIO_NOTE }
+            }.filterValues { it.isNotEmpty() }
+        }
+        if (!PdfEngine.flattenAndSavePdf(srcFile, outFile, annotationsToBurn, watermark, pageNumbers)) {
             return@withContext null
         }
         val thumb = PdfEngine.generateThumbnail(context, outFile, targetId)
@@ -200,7 +214,7 @@ class PdfRepository(
             pageCount = pages,
             fileSizeBytes = outFile.length(),
             thumbnailPath = thumb,
-            annotationsJson = "{}",
+            annotationsJson = AnnotationSerializer.encodeAnnotationsMap(preservedAudioNotes),
             lastOpenedAt = System.currentTimeMillis()
         )
         documentDao.upsert(updated)

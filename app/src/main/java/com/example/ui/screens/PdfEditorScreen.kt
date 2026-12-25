@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.size
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FormatUnderlined
 import androidx.compose.material.icons.filled.HideSource
 import androidx.compose.material.icons.filled.Highlight
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.PanTool
@@ -87,6 +89,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -130,10 +133,14 @@ import com.example.model.EditorTool
 import com.example.model.NormalizedPoint
 import com.example.model.PdfAnnotation
 import com.example.model.ReadingTheme
+import com.example.model.VoiceBadgeColors
 import com.example.model.toArgbLong
 import com.example.pdf.AnnotationSerializer
 import com.example.pdf.PdfEngine
+import com.example.ui.components.AddVoiceNoteDialog
+import com.example.ui.components.AudioNoteOverlayLayer
 import com.example.ui.components.SignaturePadDialog
+import com.example.ui.components.VoicePlayerDialog
 import com.example.ui.theme.CobaltTertiary
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EditorSwatches
@@ -196,6 +203,9 @@ fun PdfEditorScreen(
     var strokeRatio by remember { mutableFloatStateOf(0.006f) }
     var selectedStamp by remember { mutableStateOf(AvailableStamps.first()) }
     var selectedSignature by remember(signatures) { mutableStateOf(signatures.firstOrNull()) }
+    var selectedVoiceColorArgb by remember { mutableLongStateOf(VoiceBadgeColors.first()) }
+    var defaultVoiceSizeRatio by remember { mutableFloatStateOf(0.11f) }
+    var selectedVoiceId by remember(currentPage) { mutableStateOf<String?>(null) }
 
     // Zoom & Pan (active in VIEW mode)
     var scale by remember(currentPage) { mutableFloatStateOf(1f) }
@@ -213,6 +223,8 @@ fun PdfEditorScreen(
     var showNoteDialogAt by remember { mutableStateOf<NormalizedPoint?>(null) }
     var viewingNote by remember { mutableStateOf<PdfAnnotation?>(null) }
     var showSigPad by remember { mutableStateOf(false) }
+    var addVoiceDialogAt by remember { mutableStateOf<NormalizedPoint?>(null) }
+    var playingVoiceNote by remember { mutableStateOf<PdfAnnotation?>(null) }
 
     val textMeasurer = rememberTextMeasurer()
 
@@ -242,6 +254,16 @@ fun PdfEditorScreen(
         }
         annotationsMap = updatedMap
         hasUnsavedFlattens = updatedMap.values.any { it.isNotEmpty() }
+        onSaveDraftAnnotations(updatedMap)
+    }
+
+    fun updateAnnotation(updated: PdfAnnotation) {
+        undoStack.add(annotationsMap)
+        redoStack.clear()
+        val updatedList = annotationsMap[currentPage].orEmpty().map { if (it.id == updated.id) updated else it }
+        val updatedMap = annotationsMap.toMutableMap().apply { put(currentPage, updatedList) }
+        annotationsMap = updatedMap
+        hasUnsavedFlattens = true
         onSaveDraftAnnotations(updatedMap)
     }
 
@@ -420,7 +442,11 @@ fun PdfEditorScreen(
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                ) {
                     // Contextual tool options bar
                     AnimatedVisibility(visible = activeTool != EditorTool.VIEW) {
                         ToolOptionsStrip(
@@ -430,11 +456,15 @@ fun PdfEditorScreen(
                             selectedStamp = selectedStamp,
                             signatures = signatures,
                             selectedSignature = selectedSignature,
+                            selectedVoiceColorArgb = selectedVoiceColorArgb,
+                            voiceSizeRatio = defaultVoiceSizeRatio,
                             onSelectColor = { selectedColor = it },
                             onStrokeChange = { strokeRatio = it },
                             onSelectStamp = { selectedStamp = it },
                             onSelectSignature = { selectedSignature = it },
-                            onNewSignature = { showSigPad = true }
+                            onNewSignature = { showSigPad = true },
+                            onSelectVoiceColor = { selectedVoiceColorArgb = it },
+                            onVoiceSizeChange = { defaultVoiceSizeRatio = it }
                         )
                     }
                     // Main bottom tool dock
@@ -652,6 +682,9 @@ fun PdfEditorScreen(
                                                     )
                                                 }
                                             }
+                                            EditorTool.VOICE -> detectTapGestures { offset ->
+                                                addVoiceDialogAt = offset.toNorm(pageSizePx)
+                                            }
                                             EditorTool.ERASER -> detectTapGestures { offset ->
                                                 val pt = offset.toNorm(pageSizePx)
                                                 val hit = findAnnotationNear(currentPageAnnotations, pt)
@@ -808,6 +841,28 @@ fun PdfEditorScreen(
                                     }
                                 }
                             }
+
+                            // Interactive Colorful Voice / Audio Note Badges
+                            val currentAudioNotes = remember(currentPageAnnotations) {
+                                currentPageAnnotations.filter { it.type == AnnotationType.AUDIO_NOTE }
+                            }
+                            AudioNoteOverlayLayer(
+                                audioNotes = currentAudioNotes,
+                                pageSizePx = pageSizePx,
+                                selectedNoteId = selectedVoiceId,
+                                allowDirectMove = (activeTool == EditorTool.VIEW || activeTool == EditorTool.VOICE),
+                                onSelectNote = { selectedVoiceId = it },
+                                onOpenPlayer = { playingVoiceNote = it },
+                                onUpdateNoteTransform = { id, nx, ny, sz ->
+                                    currentAudioNotes.find { it.id == id }?.let {
+                                        updateAnnotation(it.copy(x1 = nx, y1 = ny, audioSizeRatio = sz))
+                                    }
+                                },
+                                onDeleteNote = { id ->
+                                    if (selectedVoiceId == id) selectedVoiceId = null
+                                    deleteAnnotation(id)
+                                }
+                            )
                         }
                     }
                 }
@@ -952,9 +1007,9 @@ fun PdfEditorScreen(
             text = {
                 Text(
                     if (hasRedactions) {
-                        "Saving will permanently burn all annotations, signatures, stamps, and BLACK REDACTION boxes into the PDF pages."
+                        "Saving will permanently burn all annotations, signatures, stamps, and BLACK REDACTION boxes into the PDF pages. Voice icons remain interactive inside FolioPDF."
                     } else {
-                        "Flatten all edits, annotations, stamps, and signatures directly into the PDF file so any viewer can see them."
+                        "Flatten all edits, annotations, stamps, and signatures directly into the PDF file so any viewer can see them. Voice icons remain interactive inside FolioPDF."
                     }
                 )
             },
@@ -992,6 +1047,45 @@ fun PdfEditorScreen(
             }
         )
     }
+
+    addVoiceDialogAt?.let { pt ->
+        AddVoiceNoteDialog(
+            initialColorArgb = selectedVoiceColorArgb,
+            initialSizeRatio = defaultVoiceSizeRatio,
+            onDismiss = { addVoiceDialogAt = null },
+            onSave = { audio, colorArgb, sizeRatio, label ->
+                selectedVoiceColorArgb = colorArgb
+                defaultVoiceSizeRatio = sizeRatio
+                val newNote = PdfAnnotation(
+                    id = UUID.randomUUID().toString(),
+                    type = AnnotationType.AUDIO_NOTE,
+                    colorArgb = colorArgb,
+                    x1 = pt.x,
+                    y1 = pt.y,
+                    text = label,
+                    audioPath = audio.filePath,
+                    audioDurationMs = audio.durationMs,
+                    audioSizeRatio = sizeRatio
+                )
+                commitAnnotation(newNote)
+                selectedVoiceId = newNote.id
+                addVoiceDialogAt = null
+            }
+        )
+    }
+
+    playingVoiceNote?.let { note ->
+        VoicePlayerDialog(
+            note = note,
+            onDismiss = { playingVoiceNote = null },
+            onUpdate = { updated -> updateAnnotation(updated) },
+            onDelete = {
+                if (selectedVoiceId == note.id) selectedVoiceId = null
+                deleteAnnotation(note.id)
+                playingVoiceNote = null
+            }
+        )
+    }
 }
 
 @Composable
@@ -1002,11 +1096,15 @@ private fun ToolOptionsStrip(
     selectedStamp: Pair<String, Long>,
     signatures: List<SavedSignatureEntity>,
     selectedSignature: SavedSignatureEntity?,
+    selectedVoiceColorArgb: Long,
+    voiceSizeRatio: Float,
     onSelectColor: (Color) -> Unit,
     onStrokeChange: (Float) -> Unit,
     onSelectStamp: (Pair<String, Long>) -> Unit,
     onSelectSignature: (SavedSignatureEntity) -> Unit,
-    onNewSignature: () -> Unit
+    onNewSignature: () -> Unit,
+    onSelectVoiceColor: (Long) -> Unit,
+    onVoiceSizeChange: (Float) -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1062,6 +1160,56 @@ private fun ToolOptionsStrip(
                             "Tap page to place",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            EditorTool.VOICE -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Tap PDF to add voice/audio. Drag icon to move, drag corner handle to resize.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            VoiceBadgeColors.forEach { argb ->
+                                val swatch = Color(argb.toInt())
+                                val isSel = argb == selectedVoiceColorArgb
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(swatch)
+                                        .border(
+                                            width = if (isSel) 2.5.dp else 1.dp,
+                                            color = if (isSel) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                                            shape = CircleShape
+                                        )
+                                        .clickable { onSelectVoiceColor(argb) }
+                                )
+                            }
+                        }
+                        Slider(
+                            value = voiceSizeRatio,
+                            onValueChange = onVoiceSizeChange,
+                            valueRange = 0.06f..0.28f,
+                            modifier = Modifier.width(100.dp)
                         )
                     }
                 }
@@ -1137,6 +1285,7 @@ private fun toolIcon(tool: EditorTool): ImageVector = when (tool) {
     EditorTool.STICKY_NOTE -> Icons.Filled.StickyNote2
     EditorTool.STAMP -> Icons.Filled.Verified
     EditorTool.SIGNATURE -> Icons.Filled.Draw
+    EditorTool.VOICE -> Icons.Filled.Mic
     EditorTool.REDACT -> Icons.Filled.HideSource
     EditorTool.ERASER -> Icons.Filled.AutoFixOff
 }
@@ -1146,6 +1295,8 @@ private fun findAnnotationNear(list: List<PdfAnnotation>, pt: NormalizedPoint): 
         when (ann.type) {
             AnnotationType.INK, AnnotationType.HIGHLIGHT ->
                 ann.points.any { hypot(it.x - pt.x, it.y - pt.y) < 0.045f }
+            AnnotationType.AUDIO_NOTE ->
+                hypot(ann.x1 - pt.x, ann.y1 - pt.y) < max(0.07f, ann.audioSizeRatio * 0.6f)
             AnnotationType.TEXT_BOX, AnnotationType.STICKY_NOTE, AnnotationType.STAMP ->
                 hypot(ann.x1 - pt.x, ann.y1 - pt.y) < 0.07f
             else -> {
@@ -1302,5 +1453,7 @@ private fun DrawScope.drawAnnotationPreview(ann: PdfAnnotation, textMeasurer: Te
                 }
             }
         }
+        // Interactive colorful voice/audio icons are rendered in AudioNoteOverlayLayer above the Canvas
+        AnnotationType.AUDIO_NOTE -> Unit
     }
 }
