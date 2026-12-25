@@ -94,38 +94,99 @@ jobs:
           echo "Installed build-tools:"
           ls -la "$SDK_DIR/build-tools" || true
 
+      - name: Restore cached debug keystore (fallback)
+        id: cache-keystore
+        uses: actions/cache/restore@v4
+        with:
+          path: .ci-debug-keystore/debug.keystore
+          key: foliopdf-debug-keystore-v1
+          restore-keys: |
+            foliopdf-debug-keystore-
+
       - name: Prepare persistent debug keystore and .env
+        id: prepare-keystore
         env:
           SECRET_DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          CACHE_HIT: ${{ steps.cache-keystore.outputs.cache-hit }}
         shell: bash
         run: |
           set -euo pipefail
           [ -f .env ] || touch .env
+          mkdir -p .ci-debug-keystore
+          SAVE_CACHE="false"
+          KEY_SOURCE=""
 
-          # Always reuse the same debug keystore so Android allows in-place updates without uninstalling.
+          is_valid_ks() {
+            [ -s "$1" ] && keytool -list -keystore "$1" -alias androiddebugkey -storepass android >/dev/null 2>&1
+          }
+
+          # 1) GitHub Secret DEBUG_KEYSTORE_BASE64 (highest priority)
           if [ -n "$SECRET_DEBUG_KEYSTORE_BASE64" ]; then
-            echo "Decoding debug.keystore from GitHub Secret DEBUG_KEYSTORE_BASE64"
-            printf '%s' "$SECRET_DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > debug.keystore
-            if ! keytool -list -keystore debug.keystore -alias androiddebugkey -storepass android >/dev/null 2>&1; then
-              echo "::error::DEBUG_KEYSTORE_BASE64 secret is invalid or password/alias mismatch."
-              exit 1
+            echo "Trying GitHub Secret DEBUG_KEYSTORE_BASE64..."
+            if printf '%s' "$SECRET_DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > debug.keystore 2>/dev/null && is_valid_ks debug.keystore; then
+              KEY_SOURCE="secret:DEBUG_KEYSTORE_BASE64"
+            else
+              echo "::warning::DEBUG_KEYSTORE_BASE64 secret could not be decoded cleanly; trying fallback sources."
+              rm -f debug.keystore
             fi
-          elif [ -f debug.keystore.base64 ]; then
-            echo "Decoding debug.keystore from repository debug.keystore.base64"
-            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
-            if ! keytool -list -keystore debug.keystore -alias androiddebugkey -storepass android >/dev/null 2>&1; then
-              echo "::error::Repository debug.keystore.base64 could not be decoded. Refusing to generate a mismatched key."
-              exit 1
-            fi
-          elif [ -f debug.keystore ] && keytool -list -keystore debug.keystore -alias androiddebugkey -storepass android >/dev/null 2>&1; then
-            echo "Using existing valid debug.keystore"
-          else
-            echo "::error::No persistent debug keystore found! Commit debug.keystore.base64 to the repo or set the DEBUG_KEYSTORE_BASE64 GitHub Secret so future APK updates install without uninstalling."
-            exit 1
           fi
 
+          # 2) Repository debug.keystore.base64 (matches AI Studio signing key)
+          if [ -z "$KEY_SOURCE" ] && [ -f debug.keystore.base64 ]; then
+            echo "Trying repository debug.keystore.base64..."
+            if tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore 2>/dev/null && is_valid_ks debug.keystore; then
+              KEY_SOURCE="repo:debug.keystore.base64"
+            else
+              echo "::warning::Repository debug.keystore.base64 could not be decoded; trying fallback sources."
+              rm -f debug.keystore
+            fi
+          fi
+
+          # 3) Existing valid debug.keystore in workspace
+          if [ -z "$KEY_SOURCE" ] && is_valid_ks debug.keystore; then
+            KEY_SOURCE="repo:debug.keystore"
+          fi
+
+          # 4) Previously cached CI debug keystore
+          if [ -z "$KEY_SOURCE" ] && is_valid_ks .ci-debug-keystore/debug.keystore; then
+            cp .ci-debug-keystore/debug.keystore debug.keystore
+            KEY_SOURCE="actions-cache"
+          fi
+
+          # 5) Generate once and cache for all future workflow runs
+          if [ -z "$KEY_SOURCE" ]; then
+            echo "::warning::No debug.keystore.base64 or DEBUG_KEYSTORE_BASE64 secret found. Generating a debug keystore once and caching it for future runs. To match AI Studio builds permanently, commit debug.keystore.base64 or set DEBUG_KEYSTORE_BASE64 secret."
+            rm -f debug.keystore
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            KEY_SOURCE="generated-and-cached"
+            SAVE_CACHE="true"
+          fi
+
+          # Keep cached copy in sync when cache did not already have a keystore
+          if [ "$KEY_SOURCE" = "generated-and-cached" ] || [ "$CACHE_HIT" != "true" ]; then
+            cp debug.keystore .ci-debug-keystore/debug.keystore
+            SAVE_CACHE="true"
+          fi
+
+          echo "save_cache=$SAVE_CACHE" >> "$GITHUB_OUTPUT"
+          echo "Using debug keystore source: $KEY_SOURCE"
           echo "Signing certificate fingerprint:"
           keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android | grep -E "SHA1:|SHA256:" || true
+
+      - name: Save debug keystore to cache
+        if: steps.prepare-keystore.outputs.save_cache == 'true' && steps.cache-keystore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ci-debug-keystore/debug.keystore
+          key: foliopdf-debug-keystore-v1
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -230,7 +291,11 @@ jobs:
           GRADLE_OPTS: "-Xmx3g -XX:MaxMetaspaceSize=1g -Dorg.gradle.workers.max=2"
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          APP_VERSION_CODE=$((10 + ${GITHUB_RUN_NUMBER:-1}))
+          APP_VERSION_NAME="1.1.${GITHUB_RUN_NUMBER:-1}"
+          echo "Building release versionCode=$APP_VERSION_CODE versionName=$APP_VERSION_NAME"
+          APP_VERSION_CODE="$APP_VERSION_CODE" APP_VERSION_NAME="$APP_VERSION_NAME" \
+            ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
       - name: Clean up keystore
         if: always()
