@@ -11,8 +11,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,7 +45,6 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Help
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
@@ -82,9 +81,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -99,12 +100,13 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.model.CommentBadgeColors
 import com.example.model.CommentIconStyle
 import com.example.model.PdfAnnotation
+import com.example.model.extractColorAlpha
+import com.example.model.stripColorAlpha
+import com.example.model.withColorAlpha
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 fun CommentIconStyle.toVector(): ImageVector = when (this) {
@@ -126,7 +128,7 @@ private fun lighten(color: Color, amount: Float = 0.2f): Color = Color(
     red = (color.red + amount).coerceAtMost(1f),
     green = (color.green + amount).coerceAtMost(1f),
     blue = (color.blue + amount).coerceAtMost(1f),
-    alpha = 1f
+    alpha = color.alpha
 )
 
 private fun formatCommentTimestamp(timestamp: Long): String =
@@ -139,12 +141,12 @@ fun StylishCommentBadge(
     iconStyle: CommentIconStyle,
     color: Color,
     diameterDp: Dp = 36.dp,
-    isSelected: Boolean = false,
+    isTransforming: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val lighter = remember(color) { lighten(color, 0.22f) }
     val scale by animateFloatAsState(
-        targetValue = if (isSelected) 1.14f else 1f,
+        targetValue = if (isTransforming) 1.12f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "comment_badge_scale"
     )
@@ -152,12 +154,24 @@ fun StylishCommentBadge(
         modifier = modifier
             .scale(scale)
             .size(diameterDp)
-            .shadow(elevation = if (isSelected) 10.dp else 5.dp, shape = CircleShape)
+            .then(
+                if (isTransforming) {
+                    Modifier.border(
+                        width = 2.5.dp,
+                        color = color.copy(alpha = 0.9f),
+                        shape = CircleShape
+                    ).padding(3.dp)
+                } else Modifier
+            )
+            .shadow(
+                elevation = if (isTransforming) 8.dp else if (color.alpha > 0.7f) 4.dp else 1.dp,
+                shape = CircleShape
+            )
             .clip(CircleShape)
             .background(Brush.linearGradient(listOf(lighter, color)))
             .border(
-                width = if (isSelected) 2.5.dp else 2.dp,
-                color = Color.White,
+                width = 1.8.dp,
+                color = Color.White.copy(alpha = color.alpha.coerceIn(0.45f, 1f)),
                 shape = CircleShape
             ),
         contentAlignment = Alignment.Center
@@ -165,7 +179,7 @@ fun StylishCommentBadge(
         Icon(
             imageVector = iconStyle.toVector(),
             contentDescription = iconStyle.labelEn,
-            tint = Color.White,
+            tint = Color.White.copy(alpha = color.alpha.coerceIn(0.55f, 1f)),
             modifier = Modifier.size(diameterDp * 0.54f)
         )
     }
@@ -226,6 +240,8 @@ fun CommentColorPickerRow(
     onSelectColor: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val currentRgb = stripColorAlpha(selectedColorArgb)
+    val currentAlpha = extractColorAlpha(selectedColorArgb)
     Row(
         modifier = modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -233,11 +249,11 @@ fun CommentColorPickerRow(
     ) {
         CommentBadgeColors.forEach { argb ->
             val color = Color(argb.toInt())
-            val isSel = argb == selectedColorArgb
+            val isSel = stripColorAlpha(argb) == currentRgb
             Box(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .size(30.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
                     .background(color)
                     .border(
@@ -245,7 +261,7 @@ fun CommentColorPickerRow(
                         color = if (isSel) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.8f),
                         shape = CircleShape
                     )
-                    .clickable { onSelectColor(argb) },
+                    .clickable { onSelectColor(withColorAlpha(argb, currentAlpha)) },
                 contentAlignment = Alignment.Center
             ) {
                 if (isSel) {
@@ -253,11 +269,51 @@ fun CommentColorPickerRow(
                         imageVector = Icons.Filled.Check,
                         contentDescription = "Selected color",
                         tint = Color.White,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+fun CommentOpacitySliderRow(
+    opacity: Float,
+    accentColor: Color,
+    onOpacityChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val solidAccent = remember(accentColor) { accentColor.copy(alpha = 1f) }
+    val clamped = opacity.coerceIn(0.15f, 1f)
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Opacity",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+            )
+            Text(
+                text = "${(clamped * 100f).roundToInt()}%",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = solidAccent
+            )
+        }
+        Slider(
+            value = clamped,
+            onValueChange = onOpacityChange,
+            valueRange = 0.15f..1f,
+            colors = SliderDefaults.colors(
+                thumbColor = solidAccent,
+                activeTrackColor = solidAccent
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("comment_opacity_slider")
+        )
     }
 }
 
@@ -272,6 +328,7 @@ fun CommentSizeSliderRow(
     val clamped = sizeRatio.coerceIn(0.045f, 0.18f)
     val previewDp = (22f + ((clamped - 0.045f) / (0.18f - 0.045f)) * 34f).dp
     val pct = (((clamped - 0.045f) / (0.18f - 0.045f)) * 100f).roundToInt()
+    val solidAccent = remember(accentColor) { accentColor.copy(alpha = 1f) }
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -291,7 +348,7 @@ fun CommentSizeSliderRow(
                 Text(
                     text = "$pct%",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = accentColor
+                    color = solidAccent
                 )
             }
             Slider(
@@ -299,8 +356,8 @@ fun CommentSizeSliderRow(
                 onValueChange = onSizeChange,
                 valueRange = 0.045f..0.18f,
                 colors = SliderDefaults.colors(
-                    thumbColor = accentColor,
-                    activeTrackColor = accentColor
+                    thumbColor = solidAccent,
+                    activeTrackColor = solidAccent
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -324,20 +381,19 @@ fun CommentSizeSliderRow(
 fun CommentOverlayLayer(
     comments: List<PdfAnnotation>,
     pageSizePx: IntSize,
-    selectedCommentId: String?,
-    allowDirectMove: Boolean,
-    onSelectComment: (String?) -> Unit,
+    transformingCommentId: String?,
+    onStartTransform: (String) -> Unit,
     onOpenComment: (PdfAnnotation) -> Unit,
     onUpdateCommentTransform: (commentId: String, newX: Float, newY: Float, newSizeRatio: Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (pageSizePx.width <= 1 || pageSizePx.height <= 1) return
     val density = LocalDensity.current
-    val handleSizePx = with(density) { 24.dp.toPx() }
+    val haptic = LocalHapticFeedback.current
 
     Box(modifier = modifier.fillMaxSize()) {
         comments.forEach { note ->
-            val isSelected = note.id == selectedCommentId
+            val isTransforming = note.id == transformingCommentId
             var localX by remember(note.id, note.x1) { mutableFloatStateOf(note.x1) }
             var localY by remember(note.id, note.y1) { mutableFloatStateOf(note.y1) }
             var localSize by remember(note.id, note.commentSizeRatio) {
@@ -348,7 +404,7 @@ fun CommentOverlayLayer(
 
             val diameterPx = (localSize * pageSizePx.width).coerceIn(
                 with(density) { 24.dp.toPx() },
-                with(density) { 78.dp.toPx() }
+                with(density) { 80.dp.toPx() }
             )
             val badgeDiameterDp = with(density) { diameterPx.toDp() }
             val badgeHalfPx = diameterPx / 2f
@@ -361,84 +417,39 @@ fun CommentOverlayLayer(
                             y = (localY * pageSizePx.height - badgeHalfPx).roundToInt()
                         )
                     }
-            ) {
-                Box(
-                    modifier = Modifier
-                        .then(
-                            if (allowDirectMove) {
-                                Modifier.pointerInput(note.id, pageSizePx) {
-                                    detectDragGestures(
-                                        onDragStart = { onSelectComment(note.id) },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            localX = (localX + dragAmount.x / pageSizePx.width.coerceAtLeast(1))
-                                                .coerceIn(0.05f, 0.95f)
-                                            localY = (localY + dragAmount.y / pageSizePx.height.coerceAtLeast(1))
-                                                .coerceIn(0.04f, 0.96f)
-                                        },
-                                        onDragEnd = {
-                                            onUpdateCommentTransform(note.id, localX, localY, localSize)
-                                        }
-                                    )
+                    .then(
+                        if (isTransforming) {
+                            Modifier.pointerInput(note.id, pageSizePx) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    val nextX = (localX + pan.x / pageSizePx.width.coerceAtLeast(1))
+                                        .coerceIn(0.04f, 0.96f)
+                                    val nextY = (localY + pan.y / pageSizePx.height.coerceAtLeast(1))
+                                        .coerceIn(0.04f, 0.96f)
+                                    val nextSize = (localSize * zoom).coerceIn(0.045f, 0.18f)
+                                    localX = nextX
+                                    localY = nextY
+                                    localSize = nextSize
+                                    onUpdateCommentTransform(note.id, nextX, nextY, nextSize)
                                 }
-                            } else Modifier
-                        )
-                        .pointerInput(note.id, allowDirectMove) {
-                            detectTapGestures(
-                                onTap = {
-                                    onSelectComment(note.id)
-                                    onOpenComment(note)
-                                }
-                            )
-                        }
-                ) {
-                    StylishCommentBadge(
-                        iconStyle = iconStyle,
-                        color = baseColor,
-                        diameterDp = badgeDiameterDp,
-                        isSelected = isSelected
-                    )
-                }
-
-                // Live corner resize handle when selected
-                if (isSelected && allowDirectMove) {
-                    Box(
-                        modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    x = (diameterPx - handleSizePx * 0.45f).roundToInt(),
-                                    y = (diameterPx - handleSizePx * 0.45f).roundToInt()
-                                )
                             }
-                            .size(24.dp)
-                            .shadow(4.dp, CircleShape)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                            .border(1.5.dp, baseColor, CircleShape)
-                            .pointerInput(note.id, pageSizePx) {
-                                detectDragGestures(
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        val delta = max(dragAmount.x, dragAmount.y) / pageSizePx.width.coerceAtLeast(1)
-                                        val rawDelta = (dragAmount.x + dragAmount.y) * 0.6f / pageSizePx.width.coerceAtLeast(1)
-                                        val applied = if (abs(rawDelta) > 0f) rawDelta else delta
-                                        localSize = (localSize + applied).coerceIn(0.045f, 0.18f)
-                                    },
-                                    onDragEnd = {
-                                        onUpdateCommentTransform(note.id, localX, localY, localSize)
-                                    }
-                                )
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.OpenInFull,
-                            contentDescription = "Resize comment icon",
-                            tint = baseColor,
-                            modifier = Modifier.size(13.dp)
+                        } else Modifier
+                    )
+                    .pointerInput(note.id, isTransforming) {
+                        detectTapGestures(
+                            onTap = { onOpenComment(note) },
+                            onLongPress = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onStartTransform(note.id)
+                            }
                         )
                     }
-                }
+            ) {
+                StylishCommentBadge(
+                    iconStyle = iconStyle,
+                    color = baseColor,
+                    diameterDp = badgeDiameterDp,
+                    isTransforming = isTransforming
+                )
             }
         }
     }
@@ -462,8 +473,10 @@ fun AddCommentDialog(
     var chosenSizeRatio by remember(defaultSizeRatio) {
         mutableFloatStateOf(defaultSizeRatio.coerceIn(0.045f, 0.18f))
     }
+    val chosenOpacity = extractColorAlpha(chosenColorArgb)
     val accent = Color(chosenColorArgb.toInt())
-    val accentLight = remember(accent) { lighten(accent, 0.18f) }
+    val solidAccent = accent.copy(alpha = 1f)
+    val accentLight = remember(solidAccent) { lighten(solidAccent, 0.18f) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -472,51 +485,41 @@ fun AddCommentDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-            shape = RoundedCornerShape(28.dp),
+                .padding(horizontal = 24.dp),
+            shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp,
-            shadowElevation = 18.dp
+            tonalElevation = 6.dp,
+            shadowElevation = 14.dp
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // Gradient editorial header
-                Box(
+                // Compact gradient header
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Brush.linearGradient(listOf(accentLight, accent)))
-                        .padding(horizontal = 20.dp, vertical = 18.dp)
+                        .background(Brush.linearGradient(listOf(accentLight, solidAccent)))
+                        .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            StylishCommentBadge(
-                                iconStyle = chosenIcon,
-                                color = accent,
-                                diameterDp = 44.dp
-                            )
-                            Column {
-                                Text(
-                                    text = "Add Comment",
-                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = "Page $pageNumber • ${chosenIcon.labelEn} icon",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.88f)
-                                )
-                            }
-                        }
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
-                        }
+                    StylishCommentBadge(
+                        iconStyle = chosenIcon,
+                        color = accent,
+                        diameterDp = 32.dp
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Add Comment",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Page $pageNumber • ${chosenIcon.labelEn}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.88f)
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
                     }
                 }
 
@@ -524,84 +527,110 @@ fun AddCommentDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedTextField(
                         value = text,
                         onValueChange = { text = it },
-                        label = { Text("Write your comment") },
-                        placeholder = { Text("Add a note, reminder, or feedback…") },
-                        minLines = 3,
-                        maxLines = 6,
-                        shape = RoundedCornerShape(16.dp),
+                        placeholder = { Text("Write comment…") },
+                        minLines = 2,
+                        maxLines = 3,
+                        shape = RoundedCornerShape(12.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = accent,
-                            focusedLabelColor = accent,
-                            cursorColor = accent
+                            focusedBorderColor = solidAccent,
+                            cursorColor = solidAccent
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("add_comment_input")
                     )
 
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Choose Icon",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = accent.copy(alpha = 0.12f)
-                            ) {
-                                Text(
-                                    text = "Saved as default",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = accent,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                        CommentIconPickerRow(
-                            selectedIcon = chosenIcon,
-                            accentColor = accent,
-                            onSelectIcon = { style ->
-                                chosenIcon = style
-                                onSelectDefaultIcon(style)
-                            }
-                        )
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Badge Color",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                        )
-                        CommentColorPickerRow(
-                            selectedColorArgb = chosenColorArgb,
-                            onSelectColor = { argb ->
-                                chosenColorArgb = argb
-                                onSelectDefaultColor(argb)
-                            }
-                        )
-                    }
-
-                    CommentSizeSliderRow(
-                        sizeRatio = chosenSizeRatio,
-                        iconStyle = chosenIcon,
-                        accentColor = accent,
-                        onSizeChange = { ratio ->
-                            chosenSizeRatio = ratio
-                            onSelectDefaultSize(ratio)
+                    CommentIconPickerRow(
+                        selectedIcon = chosenIcon,
+                        accentColor = solidAccent,
+                        onSelectIcon = { style ->
+                            chosenIcon = style
+                            onSelectDefaultIcon(style)
                         }
                     )
 
-                    Spacer(Modifier.height(2.dp))
+                    CommentColorPickerRow(
+                        selectedColorArgb = chosenColorArgb,
+                        onSelectColor = { argb ->
+                            chosenColorArgb = argb
+                            onSelectDefaultColor(argb)
+                        }
+                    )
+
+                    // Compact side-by-side Opacity & Size controls with tiny live badge preview
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Opacity", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    "${(chosenOpacity * 100f).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = solidAccent
+                                )
+                            }
+                            Slider(
+                                value = chosenOpacity,
+                                onValueChange = { alpha ->
+                                    val updated = withColorAlpha(chosenColorArgb, alpha)
+                                    chosenColorArgb = updated
+                                    onSelectDefaultColor(updated)
+                                },
+                                valueRange = 0.15f..1f,
+                                colors = SliderDefaults.colors(thumbColor = solidAccent, activeTrackColor = solidAccent),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("add_comment_opacity_slider")
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            val pct = (((chosenSizeRatio - 0.045f) / (0.18f - 0.045f)) * 100f).roundToInt()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Size", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    "$pct%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = solidAccent
+                                )
+                            }
+                            Slider(
+                                value = chosenSizeRatio,
+                                onValueChange = { ratio ->
+                                    chosenSizeRatio = ratio
+                                    onSelectDefaultSize(ratio)
+                                },
+                                valueRange = 0.045f..0.18f,
+                                colors = SliderDefaults.colors(thumbColor = solidAccent, activeTrackColor = solidAccent),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("add_comment_size_slider")
+                            )
+                        }
+                        val previewDp = (20f + ((chosenSizeRatio - 0.045f) / (0.18f - 0.045f)) * 18f).dp
+                        Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                            StylishCommentBadge(
+                                iconStyle = chosenIcon,
+                                color = accent,
+                                diameterDp = previewDp
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
@@ -610,7 +639,7 @@ fun AddCommentDialog(
                         TextButton(onClick = onDismiss) {
                             Text("Cancel")
                         }
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(6.dp))
                         Button(
                             onClick = {
                                 val trimmed = text.trim()
@@ -619,14 +648,14 @@ fun AddCommentDialog(
                                 }
                             },
                             enabled = text.isNotBlank(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = accent),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = solidAccent),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                             modifier = Modifier.testTag("save_comment_button")
                         ) {
-                            Icon(chosenIcon.toVector(), contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Pin Comment")
+                            Icon(chosenIcon.toVector(), contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Pin")
                         }
                     }
                 }
@@ -660,7 +689,8 @@ fun CommentViewerDialog(
     var copiedFeedback by remember { mutableStateOf(false) }
 
     val accent = Color(chosenColorArgb.toInt())
-    val accentLight = remember(accent) { lighten(accent, 0.2f) }
+    val solidAccent = accent.copy(alpha = 1f)
+    val accentLight = remember(solidAccent) { lighten(solidAccent, 0.2f) }
     val timestampLabel = remember(note.timestamp) { formatCommentTimestamp(note.timestamp) }
 
     LaunchedEffect(copiedFeedback) {
@@ -688,7 +718,7 @@ fun CommentViewerDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Brush.linearGradient(listOf(accentLight, accent)))
+                        .background(Brush.linearGradient(listOf(accentLight, solidAccent)))
                         .padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 18.dp)
                 ) {
                     Row(
@@ -871,6 +901,23 @@ fun CommentViewerDialog(
                                             text = editText.trim().ifBlank { note.text },
                                             commentIcon = chosenIcon.name,
                                             colorArgb = argb,
+                                            commentSizeRatio = chosenSizeRatio
+                                        )
+                                    )
+                                }
+                            )
+                            CommentOpacitySliderRow(
+                                opacity = extractColorAlpha(chosenColorArgb),
+                                accentColor = accent,
+                                onOpacityChange = { alpha ->
+                                    val updated = withColorAlpha(chosenColorArgb, alpha)
+                                    chosenColorArgb = updated
+                                    onSelectDefaultColor(updated)
+                                    onUpdate(
+                                        note.copy(
+                                            text = editText.trim().ifBlank { note.text },
+                                            commentIcon = chosenIcon.name,
+                                            colorArgb = updated,
                                             commentSizeRatio = chosenSizeRatio
                                         )
                                     )

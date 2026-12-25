@@ -198,5 +198,15 @@ fun Color.toArgbLong(): Long {
     return ((a.toLong() shl 24) or (r.toLong() shl 16) or (g.toLong() shl 8) or b.toLong())
 }
 
+fun withColorAlpha(argb: Long, opacity: Float): Long {
+    val a = (opacity.coerceIn(0.15f, 1f) * 255f).toInt().coerceIn(38, 255).toLong()
+    return (argb and 0x00FFFFFFL) or (a shl 24)
+}
+
+fun extractColorAlpha(argb: Long): Float =
+    (((argb ushr 24) and 0xFFL).toFloat() / 255f).coerceIn(0.15f, 1f)
+
+fun stripColorAlpha(argb: Long): Long = (argb and 0x00FFFFFFL) or 0xFF000000L
+
 fun localized(lang: AppLanguage, en: String, bn: String): String =
     if (lang == AppLanguage.BENGALI) bn else en

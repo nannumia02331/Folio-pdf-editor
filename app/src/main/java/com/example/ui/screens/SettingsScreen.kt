@@ -59,11 +59,14 @@ import com.example.model.CompressionPreset
 import com.example.model.NormalizedPoint
 import com.example.model.ReadingTheme
 import com.example.model.ThemeMode
+import com.example.model.extractColorAlpha
 import com.example.model.formatFileSize
 import com.example.model.localized
+import com.example.model.withColorAlpha
 import com.example.pdf.AnnotationSerializer
 import com.example.ui.components.CommentColorPickerRow
 import com.example.ui.components.CommentIconPickerRow
+import com.example.ui.components.CommentOpacitySliderRow
 import com.example.ui.components.CommentSizeSliderRow
 import com.example.ui.components.PinDialog
 import com.example.ui.components.SignaturePadDialog
@@ -245,6 +248,14 @@ fun SettingsScreen(
                     CommentColorPickerRow(
                         selectedColorArgb = preferences.defaultCommentColorArgb,
                         onSelectColor = onSetCommentColor
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    CommentOpacitySliderRow(
+                        opacity = extractColorAlpha(preferences.defaultCommentColorArgb),
+                        accentColor = Color(preferences.defaultCommentColorArgb.toInt()),
+                        onOpacityChange = { alpha ->
+                            onSetCommentColor(withColorAlpha(preferences.defaultCommentColorArgb, alpha))
+                        }
                     )
                     Spacer(Modifier.height(6.dp))
                     CommentSizeSliderRow(
