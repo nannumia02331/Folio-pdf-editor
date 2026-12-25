@@ -94,38 +94,38 @@ jobs:
           echo "Installed build-tools:"
           ls -la "$SDK_DIR/build-tools" || true
 
-      - name: Prepare debug keystore and .env
+      - name: Prepare persistent debug keystore and .env
+        env:
+          SECRET_DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         shell: bash
         run: |
           set -euo pipefail
           [ -f .env ] || touch .env
 
-          # Decode debug.keystore.base64 safely (ignoring CRLF/whitespace) or generate one
-          if [ -f debug.keystore ] && keytool -list -keystore debug.keystore -alias androiddebugkey -storepass android >/dev/null 2>&1; then
-            echo "Using existing valid debug.keystore"
-          elif [ -f debug.keystore.base64 ]; then
-            echo "Decoding debug.keystore from debug.keystore.base64"
-            if tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore && \
-               keytool -list -keystore debug.keystore -alias androiddebugkey -storepass android >/dev/null 2>&1; then
-              echo "debug.keystore decoded successfully"
-            else
-              echo "Failed to decode debug.keystore.base64; generating fresh CI debug.keystore"
-              rm -f debug.keystore
+          # Always reuse the same debug keystore so Android allows in-place updates without uninstalling.
+          if [ -n "$SECRET_DEBUG_KEYSTORE_BASE64" ]; then
+            echo "Decoding debug.keystore from GitHub Secret DEBUG_KEYSTORE_BASE64"
+            printf '%s' "$SECRET_DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > debug.keystore
+            if ! keytool -list -keystore debug.keystore -alias androiddebugkey -storepass android >/dev/null 2>&1; then
+              echo "::error::DEBUG_KEYSTORE_BASE64 secret is invalid or password/alias mismatch."
+              exit 1
             fi
+          elif [ -f debug.keystore.base64 ]; then
+            echo "Decoding debug.keystore from repository debug.keystore.base64"
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+            if ! keytool -list -keystore debug.keystore -alias androiddebugkey -storepass android >/dev/null 2>&1; then
+              echo "::error::Repository debug.keystore.base64 could not be decoded. Refusing to generate a mismatched key."
+              exit 1
+            fi
+          elif [ -f debug.keystore ] && keytool -list -keystore debug.keystore -alias androiddebugkey -storepass android >/dev/null 2>&1; then
+            echo "Using existing valid debug.keystore"
+          else
+            echo "::error::No persistent debug keystore found! Commit debug.keystore.base64 to the repo or set the DEBUG_KEYSTORE_BASE64 GitHub Secret so future APK updates install without uninstalling."
+            exit 1
           fi
 
-          if [ ! -f debug.keystore ]; then
-            echo "Generating temporary debug.keystore for CI"
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
+          echo "Signing certificate fingerprint:"
+          keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android | grep -E "SHA1:|SHA256:" || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -135,7 +135,11 @@ jobs:
           GRADLE_OPTS: "-Xmx3g -XX:MaxMetaspaceSize=1g -Dorg.gradle.workers.max=2"
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          APP_VERSION_CODE=$((10 + ${GITHUB_RUN_NUMBER:-1}))
+          APP_VERSION_NAME="1.1.${GITHUB_RUN_NUMBER:-1}"
+          echo "Building versionCode=$APP_VERSION_CODE versionName=$APP_VERSION_NAME"
+          APP_VERSION_CODE="$APP_VERSION_CODE" APP_VERSION_NAME="$APP_VERSION_NAME" \
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Verify APK output
         run: ls -lh app/build/outputs/apk/debug/*.apk

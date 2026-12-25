@@ -740,15 +740,42 @@ object PdfEngine {
                 AnnotationType.STICKY_NOTE -> {
                     val cx = ann.x1 * w
                     val cy = ann.y1 * h
-                    val r = max(8f, w * 0.018f)
-                    canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#FFC107") })
-                    canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#9C6F00"); style = Paint.Style.STROKE; strokeWidth = 1.5f
+                    val r = max(10f, w * 0.022f)
+                    // Soft colored halo
+                    canvas.drawCircle(cx, cy, r * 1.2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.argb(55, Color.red(rawColor), Color.green(rawColor), Color.blue(rawColor))
                     })
+                    // Vibrant badge fill
+                    canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = rawColor
+                        style = Paint.Style.FILL
+                    })
+                    // Crisp white border
+                    canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.WHITE
+                        style = Paint.Style.STROKE
+                        strokeWidth = max(1.5f, r * 0.14f)
+                    })
+                    // Minimal white chat/note glyph lines inside badge
+                    val lineP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.WHITE
+                        style = Paint.Style.STROKE
+                        strokeWidth = max(1.4f, r * 0.14f)
+                        strokeCap = Paint.Cap.ROUND
+                    }
+                    canvas.drawLine(cx - r * 0.4f, cy - r * 0.2f, cx + r * 0.4f, cy - r * 0.2f, lineP)
+                    canvas.drawLine(cx - r * 0.4f, cy + r * 0.18f, cx + r * 0.16f, cy + r * 0.18f, lineP)
                     if (ann.text.isNotBlank()) {
-                        canvas.drawText(ann.text.take(28), cx + r + 4f, cy + 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = Color.parseColor("#3E3021"); textSize = 8f
-                        })
+                        canvas.drawText(
+                            ann.text.take(32),
+                            cx + r + 5f,
+                            cy + 3f,
+                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = Color.parseColor("#2A231C")
+                                textSize = max(8f, w * 0.015f)
+                                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                            }
+                        )
                     }
                 }
                 AnnotationType.STAMP -> {

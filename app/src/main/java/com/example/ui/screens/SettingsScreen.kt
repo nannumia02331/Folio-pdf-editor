@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.SavedSignatureEntity
 import com.example.data.local.UserPreferences
 import com.example.model.AppLanguage
+import com.example.model.CommentIconStyle
 import com.example.model.CompressionPreset
 import com.example.model.NormalizedPoint
 import com.example.model.ReadingTheme
@@ -61,8 +62,11 @@ import com.example.model.ThemeMode
 import com.example.model.formatFileSize
 import com.example.model.localized
 import com.example.pdf.AnnotationSerializer
+import com.example.ui.components.CommentColorPickerRow
+import com.example.ui.components.CommentIconPickerRow
 import com.example.ui.components.PinDialog
 import com.example.ui.components.SignaturePadDialog
+import com.example.ui.components.StylishCommentBadge
 
 @Composable
 fun SettingsScreen(
@@ -73,6 +77,8 @@ fun SettingsScreen(
     onSetLanguage: (AppLanguage) -> Unit,
     onSetReadingTheme: (ReadingTheme) -> Unit,
     onSetCompression: (CompressionPreset) -> Unit,
+    onSetCommentIcon: (CommentIconStyle) -> Unit,
+    onSetCommentColor: (Long) -> Unit,
     onSaveDrawnSignature: (String, List<List<NormalizedPoint>>, Long) -> Unit,
     onSaveTypedSignature: (String, String, Long) -> Unit,
     onDeleteSignature: (String) -> Unit,
@@ -194,6 +200,50 @@ fun SettingsScreen(
                             )
                         }
                     }
+                }
+            }
+
+            // Default Comment Icon & Color
+            item {
+                SettingsCard(title = localized(lang, "Default Comment Icon", "ডিফল্ট কমেন্ট আইকন")) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        StylishCommentBadge(
+                            iconStyle = preferences.defaultCommentIcon,
+                            color = Color(preferences.defaultCommentColorArgb.toInt()),
+                            diameterDp = 42.dp
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (lang == AppLanguage.BENGALI) preferences.defaultCommentIcon.labelBn
+                                else preferences.defaultCommentIcon.labelEn,
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = localized(
+                                    lang,
+                                    "Stays active for all new comments until you change it.",
+                                    "পরিবর্তন না করা পর্যন্ত সব নতুন কমেন্টে এই আইকন থাকবে।"
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    CommentIconPickerRow(
+                        selectedIcon = preferences.defaultCommentIcon,
+                        accentColor = Color(preferences.defaultCommentColorArgb.toInt()),
+                        onSelectIcon = onSetCommentIcon
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    CommentColorPickerRow(
+                        selectedColorArgb = preferences.defaultCommentColorArgb,
+                        onSelectColor = onSetCommentColor
+                    )
                 }
             }
 

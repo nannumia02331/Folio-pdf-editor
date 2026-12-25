@@ -192,14 +192,20 @@ class PdfRepository(
             annotations
         } else {
             annotations.mapValues { (_, list) ->
-                list.filterNot { it.type == com.example.model.AnnotationType.AUDIO_NOTE }
+                list.filterNot {
+                    it.type == com.example.model.AnnotationType.AUDIO_NOTE ||
+                        it.type == com.example.model.AnnotationType.STICKY_NOTE
+                }
             }
         }
-        val preservedAudioNotes = if (saveAsCopy) {
+        val preservedInteractiveNotes = if (saveAsCopy) {
             emptyMap()
         } else {
             annotations.mapValues { (_, list) ->
-                list.filter { it.type == com.example.model.AnnotationType.AUDIO_NOTE }
+                list.filter {
+                    it.type == com.example.model.AnnotationType.AUDIO_NOTE ||
+                        it.type == com.example.model.AnnotationType.STICKY_NOTE
+                }
             }.filterValues { it.isNotEmpty() }
         }
         if (!PdfEngine.flattenAndSavePdf(srcFile, outFile, annotationsToBurn, watermark, pageNumbers)) {
@@ -214,7 +220,7 @@ class PdfRepository(
             pageCount = pages,
             fileSizeBytes = outFile.length(),
             thumbnailPath = thumb,
-            annotationsJson = AnnotationSerializer.encodeAnnotationsMap(preservedAudioNotes),
+            annotationsJson = AnnotationSerializer.encodeAnnotationsMap(preservedInteractiveNotes),
             lastOpenedAt = System.currentTimeMillis()
         )
         documentDao.upsert(updated)

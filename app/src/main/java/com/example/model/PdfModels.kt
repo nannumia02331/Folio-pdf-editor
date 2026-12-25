@@ -98,6 +98,7 @@ data class PdfAnnotation(
     val audioPath: String = "",
     val audioDurationMs: Long = 0L,
     val audioSizeRatio: Float = 0.11f,
+    val commentIcon: String = CommentIconStyle.CHAT_BUBBLE.name,
     val timestamp: Long = System.currentTimeMillis()
 )
 
@@ -143,6 +144,37 @@ val VoiceBadgeColors = listOf(
     0xFFFF9800L, // Warm Amber
     0xFF00897BL, // Deep Teal
     0xFF3949ABL, // Indigo
+)
+
+enum class CommentIconStyle(val labelEn: String, val labelBn: String) {
+    CHAT_BUBBLE("Bubble", "মেসেজ"),
+    STICKY_NOTE("Note", "নোট"),
+    PIN("Pin", "পিন"),
+    STAR("Star", "স্টার"),
+    FLAG("Flag", "পতাকা"),
+    BOOKMARK("Bookmark", "বুকমার্ক"),
+    IDEA("Idea", "আইডিয়া"),
+    INFO("Info", "তথ্য"),
+    WARNING("Alert", "সতর্কতা"),
+    QUESTION("Question", "প্রশ্ন"),
+    HEART("Heart", "পছন্দ"),
+    CHECK("Check", "সম্পন্ন");
+
+    companion object {
+        fun fromName(name: String?): CommentIconStyle =
+            entries.firstOrNull { it.name == name } ?: CHAT_BUBBLE
+    }
+}
+
+val CommentBadgeColors = listOf(
+    0xFFFFA000L, // Warm Amber
+    0xFFE05219L, // Terracotta
+    0xFF2D5BD6L, // Cobalt
+    0xFF1E7E63L, // Emerald
+    0xFFD81B60L, // Rose
+    0xFF7B1FA2L, // Violet
+    0xFF00897BL, // Teal
+    0xFF37474FL, // Deep Slate
 )
 
 fun formatFileSize(bytes: Long): String {

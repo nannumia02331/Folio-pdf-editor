@@ -65,6 +65,9 @@ object AnnotationSerializer {
         if (ann.type == AnnotationType.AUDIO_NOTE) {
             put("audioSz", ann.audioSizeRatio.toDouble())
         }
+        if (ann.type == AnnotationType.STICKY_NOTE) {
+            put("cIcon", ann.commentIcon)
+        }
         if (ann.points.isNotEmpty()) {
             put("pts", encodePointList(ann.points))
         }
@@ -91,6 +94,7 @@ object AnnotationSerializer {
             audioPath = obj.optString("audioPath", ""),
             audioDurationMs = obj.optLong("audioDur", 0L),
             audioSizeRatio = obj.optDouble("audioSz", 0.11).toFloat().coerceIn(0.06f, 0.28f),
+            commentIcon = obj.optString("cIcon", com.example.model.CommentIconStyle.CHAT_BUBBLE.name),
             timestamp = obj.optLong("ts", System.currentTimeMillis()),
             points = obj.optJSONArray("pts")?.let { decodePointList(it) }.orEmpty(),
             signatureStrokes = obj.optJSONArray("sig")?.let { decodeStrokes(it) }.orEmpty()

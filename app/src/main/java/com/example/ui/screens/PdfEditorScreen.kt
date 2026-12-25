@@ -129,6 +129,7 @@ import com.example.data.local.PdfDocumentEntity
 import com.example.data.local.SavedSignatureEntity
 import com.example.model.AnnotationType
 import com.example.model.AvailableStamps
+import com.example.model.CommentIconStyle
 import com.example.model.EditorTool
 import com.example.model.NormalizedPoint
 import com.example.model.PdfAnnotation
@@ -137,10 +138,16 @@ import com.example.model.VoiceBadgeColors
 import com.example.model.toArgbLong
 import com.example.pdf.AnnotationSerializer
 import com.example.pdf.PdfEngine
+import com.example.ui.components.AddCommentDialog
 import com.example.ui.components.AddVoiceNoteDialog
 import com.example.ui.components.AudioNoteOverlayLayer
+import com.example.ui.components.CommentColorPickerRow
+import com.example.ui.components.CommentIconPickerRow
+import com.example.ui.components.CommentOverlayLayer
+import com.example.ui.components.CommentViewerDialog
 import com.example.ui.components.SignaturePadDialog
 import com.example.ui.components.VoicePlayerDialog
+import com.example.ui.components.toVector
 import com.example.ui.theme.CobaltTertiary
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EditorSwatches
@@ -162,7 +169,11 @@ fun PdfEditorScreen(
     doc: PdfDocumentEntity,
     initialTool: EditorTool,
     defaultReadingTheme: ReadingTheme,
+    defaultCommentIcon: CommentIconStyle,
+    defaultCommentColorArgb: Long,
     signatures: List<SavedSignatureEntity>,
+    onSelectDefaultCommentIcon: (CommentIconStyle) -> Unit,
+    onSelectDefaultCommentColor: (Long) -> Unit,
     onBack: () -> Unit,
     onSaveDraftAnnotations: (Map<Int, List<PdfAnnotation>>) -> Unit,
     onSaveBookmarks: (Set<Int>) -> Unit,
@@ -206,6 +217,7 @@ fun PdfEditorScreen(
     var selectedVoiceColorArgb by remember { mutableLongStateOf(VoiceBadgeColors.first()) }
     var defaultVoiceSizeRatio by remember { mutableFloatStateOf(0.11f) }
     var selectedVoiceId by remember(currentPage) { mutableStateOf<String?>(null) }
+    var selectedCommentId by remember(currentPage) { mutableStateOf<String?>(null) }
 
     // Zoom & Pan (active in VIEW mode)
     var scale by remember(currentPage) { mutableFloatStateOf(1f) }
@@ -458,13 +470,17 @@ fun PdfEditorScreen(
                             selectedSignature = selectedSignature,
                             selectedVoiceColorArgb = selectedVoiceColorArgb,
                             voiceSizeRatio = defaultVoiceSizeRatio,
+                            defaultCommentIcon = defaultCommentIcon,
+                            defaultCommentColorArgb = defaultCommentColorArgb,
                             onSelectColor = { selectedColor = it },
                             onStrokeChange = { strokeRatio = it },
                             onSelectStamp = { selectedStamp = it },
                             onSelectSignature = { selectedSignature = it },
                             onNewSignature = { showSigPad = true },
                             onSelectVoiceColor = { selectedVoiceColorArgb = it },
-                            onVoiceSizeChange = { defaultVoiceSizeRatio = it }
+                            onVoiceSizeChange = { defaultVoiceSizeRatio = it },
+                            onSelectDefaultCommentIcon = onSelectDefaultCommentIcon,
+                            onSelectDefaultCommentColor = onSelectDefaultCommentColor
                         )
                     }
                     // Main bottom tool dock
@@ -503,7 +519,7 @@ fun PdfEditorScreen(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Icon(
-                                        imageVector = toolIcon(tool),
+                                        imageVector = if (tool == EditorTool.STICKY_NOTE) defaultCommentIcon.toVector() else toolIcon(tool),
                                         contentDescription = tool.labelEn,
                                         tint = tint,
                                         modifier = Modifier.size(20.dp)
@@ -638,12 +654,7 @@ fun PdfEditorScreen(
                                                 showTextDialogAt = offset.toNorm(pageSizePx)
                                             }
                                             EditorTool.STICKY_NOTE -> detectTapGestures { offset ->
-                                                val pt = offset.toNorm(pageSizePx)
-                                                val hit = currentPageAnnotations.findLast {
-                                                    it.type == AnnotationType.STICKY_NOTE &&
-                                                        hypot(it.x1 - pt.x, it.y1 - pt.y) < 0.055f
-                                                }
-                                                if (hit != null) viewingNote = hit else showNoteDialogAt = pt
+                                                showNoteDialogAt = offset.toNorm(pageSizePx)
                                             }
                                             EditorTool.STAMP -> detectTapGestures { offset ->
                                                 val pt = offset.toNorm(pageSizePx)
@@ -842,6 +853,24 @@ fun PdfEditorScreen(
                                 }
                             }
 
+                            // Interactive Stylish Comment Badges
+                            val currentComments = remember(currentPageAnnotations) {
+                                currentPageAnnotations.filter { it.type == AnnotationType.STICKY_NOTE }
+                            }
+                            CommentOverlayLayer(
+                                comments = currentComments,
+                                pageSizePx = pageSizePx,
+                                selectedCommentId = selectedCommentId,
+                                allowDirectMove = (activeTool == EditorTool.VIEW || activeTool == EditorTool.STICKY_NOTE),
+                                onSelectComment = { selectedCommentId = it },
+                                onOpenComment = { viewingNote = it },
+                                onMoveComment = { id, nx, ny ->
+                                    currentComments.find { it.id == id }?.let {
+                                        updateAnnotation(it.copy(x1 = nx, y1 = ny))
+                                    }
+                                }
+                            )
+
                             // Interactive Colorful Voice / Audio Note Badges
                             val currentAudioNotes = remember(currentPageAnnotations) {
                                 currentPageAnnotations.filter { it.type == AnnotationType.AUDIO_NOTE }
@@ -944,57 +973,49 @@ fun PdfEditorScreen(
         )
     }
 
-    // Add Sticky Note Dialog
+    // Add Stylish Comment Dialog (uses persistent default icon & color)
     showNoteDialogAt?.let { pt ->
-        var note by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showNoteDialogAt = null },
-            title = { Text("Add Sticky Note") },
-            text = {
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Comment") },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth()
+        AddCommentDialog(
+            pageNumber = currentPage + 1,
+            defaultIcon = defaultCommentIcon,
+            defaultColorArgb = defaultCommentColorArgb,
+            onSelectDefaultIcon = onSelectDefaultCommentIcon,
+            onSelectDefaultColor = onSelectDefaultCommentColor,
+            onDismiss = { showNoteDialogAt = null },
+            onSave = { commentText, chosenIcon, chosenColor ->
+                val newNote = PdfAnnotation(
+                    id = UUID.randomUUID().toString(),
+                    type = AnnotationType.STICKY_NOTE,
+                    colorArgb = chosenColor,
+                    x1 = pt.x,
+                    y1 = pt.y,
+                    text = commentText,
+                    commentIcon = chosenIcon.name,
+                    timestamp = System.currentTimeMillis()
                 )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (note.isNotBlank()) {
-                            commitAnnotation(
-                                PdfAnnotation(
-                                    id = UUID.randomUUID().toString(),
-                                    type = AnnotationType.STICKY_NOTE,
-                                    colorArgb = 0xFFFFC107L,
-                                    x1 = pt.x, y1 = pt.y,
-                                    text = note.trim()
-                                )
-                            )
-                        }
-                        showNoteDialogAt = null
-                    }
-                ) { Text("Pin Note") }
-            },
-            dismissButton = { TextButton(onClick = { showNoteDialogAt = null }) { Text("Cancel") } }
+                commitAnnotation(newNote)
+                selectedCommentId = newNote.id
+                showNoteDialogAt = null
+            }
         )
     }
 
-    // View Sticky Note Dialog
+    // Stylish Comment Viewer & Editor Dialog
     viewingNote?.let { note ->
-        AlertDialog(
-            onDismissRequest = { viewingNote = null },
-            title = { Text("Sticky Note") },
-            text = { Text(note.text) },
-            confirmButton = {
-                Button(onClick = { viewingNote = null }) { Text("Close") }
+        CommentViewerDialog(
+            note = note,
+            pageNumber = currentPage + 1,
+            onSelectDefaultIcon = onSelectDefaultCommentIcon,
+            onSelectDefaultColor = onSelectDefaultCommentColor,
+            onDismiss = { viewingNote = null },
+            onUpdate = { updated ->
+                updateAnnotation(updated)
+                viewingNote = updated
             },
-            dismissButton = {
-                TextButton(onClick = {
-                    deleteAnnotation(note.id)
-                    viewingNote = null
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            onDelete = {
+                if (selectedCommentId == note.id) selectedCommentId = null
+                deleteAnnotation(note.id)
+                viewingNote = null
             }
         )
     }
@@ -1007,9 +1028,9 @@ fun PdfEditorScreen(
             text = {
                 Text(
                     if (hasRedactions) {
-                        "Saving will permanently burn all annotations, signatures, stamps, and BLACK REDACTION boxes into the PDF pages. Voice icons remain interactive inside FolioPDF."
+                        "Saving will permanently burn all annotations, signatures, stamps, and BLACK REDACTION boxes into the PDF pages. Comment & voice icons remain interactive inside FolioPDF."
                     } else {
-                        "Flatten all edits, annotations, stamps, and signatures directly into the PDF file so any viewer can see them. Voice icons remain interactive inside FolioPDF."
+                        "Flatten all edits, annotations, stamps, and signatures directly into the PDF file so any viewer can see them. Comment & voice icons remain interactive inside FolioPDF."
                     }
                 )
             },
@@ -1098,13 +1119,17 @@ private fun ToolOptionsStrip(
     selectedSignature: SavedSignatureEntity?,
     selectedVoiceColorArgb: Long,
     voiceSizeRatio: Float,
+    defaultCommentIcon: CommentIconStyle,
+    defaultCommentColorArgb: Long,
     onSelectColor: (Color) -> Unit,
     onStrokeChange: (Float) -> Unit,
     onSelectStamp: (Pair<String, Long>) -> Unit,
     onSelectSignature: (SavedSignatureEntity) -> Unit,
     onNewSignature: () -> Unit,
     onSelectVoiceColor: (Long) -> Unit,
-    onVoiceSizeChange: (Float) -> Unit
+    onVoiceSizeChange: (Float) -> Unit,
+    onSelectDefaultCommentIcon: (CommentIconStyle) -> Unit,
+    onSelectDefaultCommentColor: (Long) -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1214,12 +1239,46 @@ private fun ToolOptionsStrip(
                     }
                 }
             }
-            EditorTool.REDACT, EditorTool.ERASER, EditorTool.STICKY_NOTE -> {
+            EditorTool.STICKY_NOTE -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Tap PDF to comment • Icon: ${defaultCommentIcon.labelEn}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Default saved",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(defaultCommentColorArgb.toInt())
+                        )
+                    }
+                    CommentIconPickerRow(
+                        selectedIcon = defaultCommentIcon,
+                        accentColor = Color(defaultCommentColorArgb.toInt()),
+                        onSelectIcon = onSelectDefaultCommentIcon
+                    )
+                    CommentColorPickerRow(
+                        selectedColorArgb = defaultCommentColorArgb,
+                        onSelectColor = onSelectDefaultCommentColor
+                    )
+                }
+            }
+            EditorTool.REDACT, EditorTool.ERASER -> {
                 Text(
-                    text = when (activeTool) {
-                        EditorTool.REDACT -> "Drag rectangles to cover sensitive content"
-                        EditorTool.ERASER -> "Tap any markup item to remove it"
-                        else -> "Tap anywhere on the page to pin or view a note"
+                    text = if (activeTool == EditorTool.REDACT) {
+                        "Drag rectangles to cover sensitive content"
+                    } else {
+                        "Tap any markup item to remove it"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1386,12 +1445,8 @@ private fun DrawScope.drawAnnotationPreview(ann: PdfAnnotation, textMeasurer: Te
             )
             drawText(measured, topLeft = Offset(ann.x1 * w, ann.y1 * h - measured.size.height))
         }
-        AnnotationType.STICKY_NOTE -> {
-            val center = Offset(ann.x1 * w, ann.y1 * h)
-            val r = max(12f, w * 0.022f)
-            drawCircle(Color(0xFFFFC107), radius = r, center = center)
-            drawCircle(Color(0xFF9C6F00), radius = r, center = center, style = Stroke(width = 2.5f))
-        }
+        // Interactive stylish comment badges are rendered in CommentOverlayLayer above the Canvas
+        AnnotationType.STICKY_NOTE -> Unit
         AnnotationType.STAMP -> {
             val isSymbol = ann.text == "✓" || ann.text == "✕"
             val measured = textMeasurer.measure(

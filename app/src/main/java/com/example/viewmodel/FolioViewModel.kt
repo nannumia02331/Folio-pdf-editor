@@ -12,6 +12,7 @@ import com.example.data.local.PreferencesRepository
 import com.example.data.local.SavedSignatureEntity
 import com.example.data.local.UserPreferences
 import com.example.model.AppLanguage
+import com.example.model.CommentIconStyle
 import com.example.model.CompressionPreset
 import com.example.model.NormalizedPoint
 import com.example.model.PageNumberConfig
@@ -376,6 +377,14 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setDefaultCompression(preset: CompressionPreset) {
         viewModelScope.launch { prefsRepo.setDefaultCompression(preset) }
+    }
+
+    fun setDefaultCommentIcon(icon: CommentIconStyle) {
+        viewModelScope.launch { prefsRepo.setDefaultCommentIcon(icon) }
+    }
+
+    fun setDefaultCommentColor(colorArgb: Long) {
+        viewModelScope.launch { prefsRepo.setDefaultCommentColor(colorArgb) }
     }
 
     fun setPin(pin: String) {

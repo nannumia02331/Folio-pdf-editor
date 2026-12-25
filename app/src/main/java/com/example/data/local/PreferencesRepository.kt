@@ -5,9 +5,12 @@ import android.util.Base64
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppLanguage
+import com.example.model.CommentBadgeColors
+import com.example.model.CommentIconStyle
 import com.example.model.CompressionPreset
 import com.example.model.ReadingTheme
 import com.example.model.ThemeMode
@@ -23,6 +26,8 @@ data class UserPreferences(
     val language: AppLanguage = AppLanguage.ENGLISH,
     val defaultReadingTheme: ReadingTheme = ReadingTheme.PAPER,
     val defaultCompression: CompressionPreset = CompressionPreset.BALANCED,
+    val defaultCommentIcon: CommentIconStyle = CommentIconStyle.CHAT_BUBBLE,
+    val defaultCommentColorArgb: Long = CommentBadgeColors.first(),
     val hasPin: Boolean = false,
     val pinHash: String = "",
     val pinSalt: String = ""
@@ -34,6 +39,8 @@ class PreferencesRepository(private val context: Context) {
         val LANGUAGE = stringPreferencesKey("language")
         val READING_THEME = stringPreferencesKey("reading_theme")
         val COMPRESSION = stringPreferencesKey("compression")
+        val COMMENT_ICON = stringPreferencesKey("comment_icon")
+        val COMMENT_COLOR = longPreferencesKey("comment_color")
         val PIN_HASH = stringPreferencesKey("pin_hash")
         val PIN_SALT = stringPreferencesKey("pin_salt")
     }
@@ -50,6 +57,8 @@ class PreferencesRepository(private val context: Context) {
                 ?: ReadingTheme.PAPER,
             defaultCompression = prefs[Keys.COMPRESSION]?.let { runCatching { CompressionPreset.valueOf(it) }.getOrNull() }
                 ?: CompressionPreset.BALANCED,
+            defaultCommentIcon = CommentIconStyle.fromName(prefs[Keys.COMMENT_ICON]),
+            defaultCommentColorArgb = prefs[Keys.COMMENT_COLOR] ?: CommentBadgeColors.first(),
             hasPin = hash.isNotBlank() && salt.isNotBlank(),
             pinHash = hash,
             pinSalt = salt
@@ -70,6 +79,14 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setDefaultCompression(preset: CompressionPreset) {
         context.folioDataStore.edit { it[Keys.COMPRESSION] = preset.name }
+    }
+
+    suspend fun setDefaultCommentIcon(icon: CommentIconStyle) {
+        context.folioDataStore.edit { it[Keys.COMMENT_ICON] = icon.name }
+    }
+
+    suspend fun setDefaultCommentColor(colorArgb: Long) {
+        context.folioDataStore.edit { it[Keys.COMMENT_COLOR] = colorArgb }
     }
 
     suspend fun setPin(pin: String) {
