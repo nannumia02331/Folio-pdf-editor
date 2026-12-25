@@ -19,6 +19,17 @@ enum class AnnotationType {
     AUDIO_NOTE
 }
 
+enum class ArrowStyle(val labelEn: String) {
+    ELBOW("Elbow"),
+    CURVED("Curved"),
+    STRAIGHT("Straight");
+
+    companion object {
+        fun fromName(name: String?): ArrowStyle =
+            entries.firstOrNull { it.name == name } ?: STRAIGHT
+    }
+}
+
 enum class EditorTool(val labelEn: String, val labelBn: String) {
     VIEW("View", "দেখুন"),
     INK("Pen", "কলম"),
@@ -103,6 +114,7 @@ data class PdfAnnotation(
     val isFilled: Boolean = false,
     val fillOpacity: Float = 0.28f,
     val cornerRadiusRatio: Float = 0f,
+    val arrowStyle: String = ArrowStyle.STRAIGHT.name,
     val timestamp: Long = System.currentTimeMillis()
 )
 

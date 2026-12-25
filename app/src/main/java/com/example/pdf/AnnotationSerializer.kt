@@ -76,6 +76,9 @@ object AnnotationSerializer {
                 put("cr", ann.cornerRadiusRatio.toDouble())
             }
         }
+        if (ann.type == AnnotationType.ARROW) {
+            put("arrowStyle", ann.arrowStyle)
+        }
         if (ann.points.isNotEmpty()) {
             put("pts", encodePointList(ann.points))
         }
@@ -101,12 +104,13 @@ object AnnotationSerializer {
             isTypedSignature = obj.optBoolean("typedSig", false),
             audioPath = obj.optString("audioPath", ""),
             audioDurationMs = obj.optLong("audioDur", 0L),
-            audioSizeRatio = obj.optDouble("audioSz", 0.11).toFloat().coerceIn(0.06f, 0.28f),
+            audioSizeRatio = obj.optDouble("audioSz", 0.09).toFloat().coerceIn(0.028f, 0.28f),
             commentIcon = obj.optString("cIcon", com.example.model.CommentIconStyle.CHAT_BUBBLE.name),
-            commentSizeRatio = obj.optDouble("cSz", 0.072).toFloat().coerceIn(0.045f, 0.18f),
+            commentSizeRatio = obj.optDouble("cSz", 0.062).toFloat().coerceIn(0.022f, 0.18f),
             isFilled = obj.optBoolean("filled", false),
             fillOpacity = obj.optDouble("fillAlpha", 0.28).toFloat().coerceIn(0f, 1f),
             cornerRadiusRatio = obj.optDouble("cr", 0.0).toFloat().coerceIn(0f, 0.45f),
+            arrowStyle = obj.optString("arrowStyle", com.example.model.ArrowStyle.STRAIGHT.name),
             timestamp = obj.optLong("ts", System.currentTimeMillis()),
             points = obj.optJSONArray("pts")?.let { decodePointList(it) }.orEmpty(),
             signatureStrokes = obj.optJSONArray("sig")?.let { decodeStrokes(it) }.orEmpty()

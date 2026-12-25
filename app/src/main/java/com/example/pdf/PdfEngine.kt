@@ -665,25 +665,69 @@ object PdfEngine {
                     canvas.drawLine(ann.x1 * w, ann.y1 * h, ann.x2 * w, ann.y2 * h, paint)
                 }
                 AnnotationType.ARROW -> {
-                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    val sw = max(1f, ann.strokeWidth * w)
+                    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = colorInt
                         style = Paint.Style.STROKE
-                        strokeWidth = max(2f, ann.strokeWidth * w)
+                        strokeWidth = sw
                         strokeCap = Paint.Cap.ROUND
+                        strokeJoin = Paint.Join.ROUND
+                    }
+                    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = colorInt
+                        style = Paint.Style.FILL
                     }
                     val sx = ann.x1 * w
                     val sy = ann.y1 * h
                     val ex = ann.x2 * w
                     val ey = ann.y2 * h
-                    canvas.drawLine(sx, sy, ex, ey, paint)
-                    val angle = atan2((ey - sy).toDouble(), (ex - sx).toDouble())
-                    val headLen = max(10f, w * 0.025f)
-                    val ax1 = (ex - headLen * cos(angle - 0.45)).toFloat()
-                    val ay1 = (ey - headLen * sin(angle - 0.45)).toFloat()
-                    val ax2 = (ex - headLen * cos(angle + 0.45)).toFloat()
-                    val ay2 = (ey - headLen * sin(angle + 0.45)).toFloat()
-                    canvas.drawLine(ex, ey, ax1, ay1, paint)
-                    canvas.drawLine(ex, ey, ax2, ay2, paint)
+                    val headLen = max(10f, sw * 4.2f).coerceAtMost(max(12f, w * 0.045f))
+                    val headAngle: Double
+                    val arrowStyle = com.example.model.ArrowStyle.fromName(ann.arrowStyle)
+                    when (arrowStyle) {
+                        com.example.model.ArrowStyle.ELBOW -> {
+                            val midX = (sx + ex) / 2f
+                            val path = Path().apply {
+                                moveTo(sx, sy)
+                                lineTo(midX, sy)
+                                lineTo(midX, ey)
+                                lineTo(ex, ey)
+                            }
+                            canvas.drawPath(path, strokePaint)
+                            headAngle = if (ex >= midX) 0.0 else Math.PI
+                        }
+                        com.example.model.ArrowStyle.CURVED -> {
+                            val dx = ex - sx
+                            val dy = ey - sy
+                            val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
+                            val curveOffset = (len * 0.28f) * if (dx >= 0f) -1f else 1f
+                            val nx = -dy / len
+                            val ny = dx / len
+                            val ctrlX = (sx + ex) / 2f + nx * curveOffset
+                            val ctrlY = (sy + ey) / 2f + ny * curveOffset
+                            val path = Path().apply {
+                                moveTo(sx, sy)
+                                quadTo(ctrlX, ctrlY, ex, ey)
+                            }
+                            canvas.drawPath(path, strokePaint)
+                            headAngle = atan2((ey - ctrlY).toDouble(), (ex - ctrlX).toDouble())
+                        }
+                        com.example.model.ArrowStyle.STRAIGHT -> {
+                            canvas.drawLine(sx, sy, ex, ey, strokePaint)
+                            headAngle = atan2((ey - sy).toDouble(), (ex - sx).toDouble())
+                        }
+                    }
+                    val ax1 = (ex - headLen * cos(headAngle - 0.5)).toFloat()
+                    val ay1 = (ey - headLen * sin(headAngle - 0.5)).toFloat()
+                    val ax2 = (ex - headLen * cos(headAngle + 0.5)).toFloat()
+                    val ay2 = (ey - headLen * sin(headAngle + 0.5)).toFloat()
+                    val tipPath = Path().apply {
+                        moveTo(ex, ey)
+                        lineTo(ax1, ay1)
+                        lineTo(ax2, ay2)
+                        close()
+                    }
+                    canvas.drawPath(tipPath, fillPaint)
                 }
                 AnnotationType.RECTANGLE -> {
                     val rect = RectF(
@@ -708,7 +752,7 @@ object PdfEngine {
                     val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = colorInt
                         style = Paint.Style.STROKE
-                        strokeWidth = max(2f, ann.strokeWidth * w)
+                        strokeWidth = max(0.8f, ann.strokeWidth * w)
                     }
                     if (radiusPx > 0f) {
                         canvas.drawRoundRect(rect, radiusPx, radiusPx, strokePaint)
@@ -734,7 +778,7 @@ object PdfEngine {
                     val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = colorInt
                         style = Paint.Style.STROKE
-                        strokeWidth = max(2f, ann.strokeWidth * w)
+                        strokeWidth = max(0.8f, ann.strokeWidth * w)
                     }
                     canvas.drawOval(rect, strokePaint)
                 }
@@ -754,7 +798,7 @@ object PdfEngine {
                 }
                 AnnotationType.TEXT_BOX -> {
                     val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = rawColor
+                        color = colorInt
                         textSize = (ann.fontSizeRatio * w).coerceAtLeast(10f)
                         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                     }

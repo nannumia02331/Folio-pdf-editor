@@ -128,7 +128,7 @@ fun ColorfulVoiceBadge(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    val diameterDp = with(density) { sizePx.toDp() }.coerceIn(24.dp, 132.dp)
+    val diameterDp = with(density) { sizePx.toDp() }.coerceIn(14.dp, 132.dp)
     val lighterColor = remember(color) { lightenVoice(color, 0.22f) }
     val scale by animateFloatAsState(
         targetValue = if (isTransforming) 1.12f else 1f,
@@ -186,16 +186,20 @@ fun AudioNoteOverlayLayer(
     if (pageSizePx.width <= 1 || pageSizePx.height <= 1) return
     val haptic = LocalHapticFeedback.current
 
+    val density = LocalDensity.current
     Box(modifier = modifier.fillMaxSize()) {
         audioNotes.forEach { note ->
             val isTransforming = note.id == transformingNoteId
             var localX by remember(note.id, note.x1) { mutableFloatStateOf(note.x1) }
             var localY by remember(note.id, note.y1) { mutableFloatStateOf(note.y1) }
             var localSize by remember(note.id, note.audioSizeRatio) {
-                mutableFloatStateOf(note.audioSizeRatio.coerceIn(0.06f, 0.28f))
+                mutableFloatStateOf(note.audioSizeRatio.coerceIn(0.028f, 0.28f))
             }
 
-            val diameterPx = (localSize * pageSizePx.width).coerceIn(48f, pageSizePx.width * 0.32f)
+            val diameterPx = (localSize * pageSizePx.width).coerceIn(
+                with(density) { 16.dp.toPx() },
+                pageSizePx.width * 0.32f
+            )
             val halfPx = diameterPx / 2f
             val baseColor = Color(note.colorArgb.toInt())
 
@@ -212,10 +216,10 @@ fun AudioNoteOverlayLayer(
                             Modifier.pointerInput(note.id, pageSizePx) {
                                 detectTransformGestures { _, pan, zoom, _ ->
                                     val nextX = (localX + pan.x / pageSizePx.width.coerceAtLeast(1))
-                                        .coerceIn(0.04f, 0.96f)
+                                        .coerceIn(0.03f, 0.97f)
                                     val nextY = (localY + pan.y / pageSizePx.height.coerceAtLeast(1))
-                                        .coerceIn(0.04f, 0.96f)
-                                    val nextSize = (localSize * zoom).coerceIn(0.06f, 0.28f)
+                                        .coerceIn(0.03f, 0.97f)
+                                    val nextSize = (localSize * zoom).coerceIn(0.028f, 0.28f)
                                     localX = nextX
                                     localY = nextY
                                     localSize = nextSize
@@ -306,7 +310,7 @@ fun AddVoiceNoteDialog(
 
     var label by remember { mutableStateOf("Voice Note") }
     var selectedColorArgb by remember { mutableLongStateOf(initialColorArgb) }
-    var sizeRatio by remember { mutableFloatStateOf(initialSizeRatio.coerceIn(0.06f, 0.28f)) }
+    var sizeRatio by remember { mutableFloatStateOf(initialSizeRatio.coerceIn(0.028f, 0.28f)) }
 
     DisposableEffect(Unit) {
         onDispose { recorder.release() }
@@ -398,7 +402,7 @@ fun AddVoiceNoteDialog(
     val selectedColor = Color(selectedColorArgb.toInt())
     val solidAccent = selectedColor.copy(alpha = 1f)
     val accentLight = remember(solidAccent) { lightenVoice(solidAccent, 0.2f) }
-    val sizePct = (((sizeRatio - 0.06f) / (0.28f - 0.06f)) * 100f).roundToInt().coerceIn(0, 100)
+    val sizePct = (((sizeRatio - 0.028f) / (0.28f - 0.028f)) * 100f).roundToInt().coerceIn(0, 100)
     val currentRgb = stripColorAlpha(selectedColorArgb)
     val currentAlpha = extractColorAlpha(selectedColorArgb)
 
@@ -638,7 +642,7 @@ fun AddVoiceNoteDialog(
                             Slider(
                                 value = sizeRatio,
                                 onValueChange = { sizeRatio = it },
-                                valueRange = 0.06f..0.28f,
+                                valueRange = 0.028f..0.28f,
                                 colors = SliderDefaults.colors(
                                     thumbColor = solidAccent,
                                     activeTrackColor = solidAccent
@@ -649,7 +653,7 @@ fun AddVoiceNoteDialog(
                             )
                         }
 
-                        val previewDp = (28f + ((sizeRatio - 0.06f) / (0.28f - 0.06f)) * 22f).dp
+                        val previewDp = (16f + ((sizeRatio - 0.028f) / (0.28f - 0.028f)) * 34f).dp
                         Box(
                             modifier = Modifier
                                 .size(50.dp)
@@ -772,11 +776,6 @@ fun VoicePlayerDialog(
     var isPlaying by remember { mutableStateOf(false) }
     var progressMs by remember { mutableLongStateOf(0L) }
     var totalMs by remember { mutableLongStateOf(note.audioDurationMs.coerceAtLeast(0L)) }
-    var playerError by remember { mutableStateOf<String?>(null) }
-
-    var label by remember(note.id) { mutableStateOf(note.text.ifBlank { "Voice Note" }) }
-    var colorArgb by remember(note.id) { mutableLongStateOf(note.colorArgb) }
-    var sizeRatio by remember(note.id) { mutableFloatStateOf(note.audioSizeRatio.coerceIn(0.06f, 0.28f)) }
 
     val mediaPlayer = remember(note.audioPath) {
         val file = File(note.audioPath)
@@ -807,192 +806,113 @@ fun VoicePlayerDialog(
     LaunchedEffect(isPlaying, mediaPlayer) {
         while (isPlaying && mediaPlayer != null) {
             progressMs = runCatching { mediaPlayer.currentPosition.toLong() }.getOrDefault(progressMs)
-            delay(200L)
+            delay(180L)
         }
     }
 
-    val badgeColor = Color(colorArgb.toInt())
-    val solidAccent = badgeColor.copy(alpha = 1f)
-    val opacity = extractColorAlpha(colorArgb)
+    val solidAccent = Color(note.colorArgb.toInt()).copy(alpha = 1f)
+    val accentLight = remember(solidAccent) { lightenVoice(solidAccent, 0.2f) }
 
-    AlertDialog(
-        onDismissRequest = {
-            onUpdate(note.copy(text = label.trim().ifBlank { "Voice Note" }, colorArgb = colorArgb, audioSizeRatio = sizeRatio))
-            onDismiss()
-        },
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(badgeColor),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                }
-                Text(
-                    text = label.ifBlank { "Voice Note" },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        },
-        text = {
-            Column(
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+        ) {
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(top = 12.dp, end = 10.dp),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 4.dp,
+                shadowElevation = 14.dp
             ) {
-                if (mediaPlayer == null) {
-                    Text(
-                        text = "Audio file not found on this device.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                } else {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                FilledIconButton(
-                                    onClick = {
-                                        runCatching {
-                                            if (isPlaying) {
-                                                mediaPlayer.pause()
-                                                isPlaying = false
-                                            } else {
-                                                mediaPlayer.start()
-                                                isPlaying = true
-                                            }
-                                            playerError = null
-                                        }.onFailure {
-                                            playerError = it.localizedMessage ?: "Playback failed"
-                                            isPlaying = false
-                                        }
-                                    },
-                                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = solidAccent),
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                        contentDescription = if (isPlaying) "Pause" else "Play",
-                                        tint = Color.White
-                                    )
-                                }
-                                Column(Modifier.weight(1f)) {
-                                    Slider(
-                                        value = progressMs.toFloat().coerceIn(0f, totalMs.coerceAtLeast(1L).toFloat()),
-                                        onValueChange = { pos ->
-                                            progressMs = pos.toLong()
-                                            runCatching { mediaPlayer.seekTo(pos.toInt()) }
-                                        },
-                                        valueRange = 0f..totalMs.coerceAtLeast(1L).toFloat(),
-                                        colors = SliderDefaults.colors(thumbColor = solidAccent, activeTrackColor = solidAccent)
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(formatDurationMs(progressMs), style = MaterialTheme.typography.labelSmall)
-                                        Text(formatDurationMs(totalMs), style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                            }
-                            playerError?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    label = { Text("Label") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Text("Badge Color", style = MaterialTheme.typography.labelLarge)
-                VoiceColorPickerRow(
-                    selectedColorArgb = colorArgb,
-                    onSelectColor = { colorArgb = it }
-                )
-
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "Opacity ${(opacity * 100f).roundToInt()}%",
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                        Slider(
-                            value = opacity,
-                            onValueChange = { alpha ->
-                                colorArgb = withColorAlpha(colorArgb, alpha)
-                            },
-                            valueRange = 0.15f..1f,
-                            colors = SliderDefaults.colors(thumbColor = solidAccent, activeTrackColor = solidAccent)
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "Size ${(sizeRatio * 100).roundToInt()}%",
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                        Slider(
-                            value = sizeRatio,
-                            onValueChange = { sizeRatio = it },
-                            valueRange = 0.06f..0.28f,
-                            colors = SliderDefaults.colors(thumbColor = solidAccent, activeTrackColor = solidAccent)
-                        )
-                    }
-                }
+                    Slider(
+                        value = progressMs.toFloat().coerceIn(0f, totalMs.coerceAtLeast(1L).toFloat()),
+                        onValueChange = { pos ->
+                            progressMs = pos.toLong()
+                            runCatching { mediaPlayer?.seekTo(pos.toInt()) }
+                        },
+                        enabled = mediaPlayer != null,
+                        valueRange = 0f..totalMs.coerceAtLeast(1L).toFloat(),
+                        colors = SliderDefaults.colors(
+                            thumbColor = solidAccent,
+                            activeTrackColor = solidAccent
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("voice_duration_slider")
+                    )
 
-                Text(
-                    text = "Long-press the icon on the PDF to move or resize it.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onUpdate(note.copy(text = label.trim().ifBlank { "Voice Note" }, colorArgb = colorArgb, audioSizeRatio = sizeRatio))
-                    onDismiss()
+                    FilledIconButton(
+                        onClick = {
+                            val mp = mediaPlayer ?: return@FilledIconButton
+                            runCatching {
+                                if (isPlaying) {
+                                    mp.pause()
+                                    isPlaying = false
+                                } else {
+                                    mp.start()
+                                    isPlaying = true
+                                }
+                            }.onFailure { isPlaying = false }
+                        },
+                        enabled = mediaPlayer != null,
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = solidAccent),
+                        modifier = Modifier.testTag("voice_play_pause_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.White
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.testTag("voice_player_delete_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DeleteOutline,
+                            contentDescription = "Delete voice note",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
-            ) {
-                Text("Done")
             }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDelete,
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+
+            // Floating close (X) button at top-right corner
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .minimumInteractiveComponentSize()
+                    .size(32.dp)
+                    .shadow(6.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(accentLight, solidAccent)))
+                    .border(2.dp, Color.White, CircleShape)
+                    .clickable(onClick = onDismiss)
+                    .testTag("voice_player_close_button"),
+                contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.DeleteOutline, null, Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Delete")
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Close voice player",
+                    tint = Color.White,
+                    modifier = Modifier.size(17.dp)
+                )
             }
         }
-    )
+    }
 }
