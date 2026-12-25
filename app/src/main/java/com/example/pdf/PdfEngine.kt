@@ -686,34 +686,57 @@ object PdfEngine {
                     canvas.drawLine(ex, ey, ax2, ay2, paint)
                 }
                 AnnotationType.RECTANGLE -> {
-                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = colorInt
-                        style = Paint.Style.STROKE
-                        strokeWidth = max(2f, ann.strokeWidth * w)
-                    }
-                    canvas.drawRect(
+                    val rect = RectF(
                         min(ann.x1, ann.x2) * w,
                         min(ann.y1, ann.y2) * h,
                         max(ann.x1, ann.x2) * w,
-                        max(ann.y1, ann.y2) * h,
-                        paint
+                        max(ann.y1, ann.y2) * h
                     )
-                }
-                AnnotationType.CIRCLE -> {
-                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    val radiusPx = (ann.cornerRadiusRatio.coerceIn(0f, 0.45f) * min(rect.width(), rect.height())).coerceAtLeast(0f)
+                    if (ann.isFilled && ann.fillOpacity > 0f) {
+                        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = rawColor
+                            alpha = (ann.fillOpacity.coerceIn(0f, 1f) * 255).toInt()
+                            style = Paint.Style.FILL
+                        }
+                        if (radiusPx > 0f) {
+                            canvas.drawRoundRect(rect, radiusPx, radiusPx, fillPaint)
+                        } else {
+                            canvas.drawRect(rect, fillPaint)
+                        }
+                    }
+                    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = colorInt
                         style = Paint.Style.STROKE
                         strokeWidth = max(2f, ann.strokeWidth * w)
                     }
-                    canvas.drawOval(
-                        RectF(
-                            min(ann.x1, ann.x2) * w,
-                            min(ann.y1, ann.y2) * h,
-                            max(ann.x1, ann.x2) * w,
-                            max(ann.y1, ann.y2) * h
-                        ),
-                        paint
+                    if (radiusPx > 0f) {
+                        canvas.drawRoundRect(rect, radiusPx, radiusPx, strokePaint)
+                    } else {
+                        canvas.drawRect(rect, strokePaint)
+                    }
+                }
+                AnnotationType.CIRCLE -> {
+                    val rect = RectF(
+                        min(ann.x1, ann.x2) * w,
+                        min(ann.y1, ann.y2) * h,
+                        max(ann.x1, ann.x2) * w,
+                        max(ann.y1, ann.y2) * h
                     )
+                    if (ann.isFilled && ann.fillOpacity > 0f) {
+                        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = rawColor
+                            alpha = (ann.fillOpacity.coerceIn(0f, 1f) * 255).toInt()
+                            style = Paint.Style.FILL
+                        }
+                        canvas.drawOval(rect, fillPaint)
+                    }
+                    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = colorInt
+                        style = Paint.Style.STROKE
+                        strokeWidth = max(2f, ann.strokeWidth * w)
+                    }
+                    canvas.drawOval(rect, strokePaint)
                 }
                 AnnotationType.REDACTION -> {
                     // Permanent solid opaque black redaction box burned into PDF bitmap layer
@@ -740,7 +763,7 @@ object PdfEngine {
                 AnnotationType.STICKY_NOTE -> {
                     val cx = ann.x1 * w
                     val cy = ann.y1 * h
-                    val r = max(10f, w * 0.022f)
+                    val r = (ann.commentSizeRatio * w / 2f).coerceAtLeast(8f)
                     // Soft colored halo
                     canvas.drawCircle(cx, cy, r * 1.2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = Color.argb(55, Color.red(rawColor), Color.green(rawColor), Color.blue(rawColor))

@@ -64,6 +64,7 @@ import com.example.model.localized
 import com.example.pdf.AnnotationSerializer
 import com.example.ui.components.CommentColorPickerRow
 import com.example.ui.components.CommentIconPickerRow
+import com.example.ui.components.CommentSizeSliderRow
 import com.example.ui.components.PinDialog
 import com.example.ui.components.SignaturePadDialog
 import com.example.ui.components.StylishCommentBadge
@@ -79,6 +80,7 @@ fun SettingsScreen(
     onSetCompression: (CompressionPreset) -> Unit,
     onSetCommentIcon: (CommentIconStyle) -> Unit,
     onSetCommentColor: (Long) -> Unit,
+    onSetCommentSize: (Float) -> Unit,
     onSaveDrawnSignature: (String, List<List<NormalizedPoint>>, Long) -> Unit,
     onSaveTypedSignature: (String, String, Long) -> Unit,
     onDeleteSignature: (String) -> Unit,
@@ -243,6 +245,13 @@ fun SettingsScreen(
                     CommentColorPickerRow(
                         selectedColorArgb = preferences.defaultCommentColorArgb,
                         onSelectColor = onSetCommentColor
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    CommentSizeSliderRow(
+                        sizeRatio = preferences.defaultCommentSizeRatio,
+                        iconStyle = preferences.defaultCommentIcon,
+                        accentColor = Color(preferences.defaultCommentColorArgb.toInt()),
+                        onSizeChange = onSetCommentSize
                     )
                 }
             }

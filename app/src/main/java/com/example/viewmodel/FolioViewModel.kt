@@ -387,6 +387,10 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepo.setDefaultCommentColor(colorArgb) }
     }
 
+    fun setDefaultCommentSizeRatio(ratio: Float) {
+        viewModelScope.launch { prefsRepo.setDefaultCommentSizeRatio(ratio) }
+    }
+
     fun setPin(pin: String) {
         viewModelScope.launch {
             prefsRepo.setPin(pin)

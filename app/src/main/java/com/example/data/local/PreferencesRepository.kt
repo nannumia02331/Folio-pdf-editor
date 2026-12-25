@@ -5,6 +5,7 @@ import android.util.Base64
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -28,6 +29,7 @@ data class UserPreferences(
     val defaultCompression: CompressionPreset = CompressionPreset.BALANCED,
     val defaultCommentIcon: CommentIconStyle = CommentIconStyle.CHAT_BUBBLE,
     val defaultCommentColorArgb: Long = CommentBadgeColors.first(),
+    val defaultCommentSizeRatio: Float = 0.072f,
     val hasPin: Boolean = false,
     val pinHash: String = "",
     val pinSalt: String = ""
@@ -41,6 +43,7 @@ class PreferencesRepository(private val context: Context) {
         val COMPRESSION = stringPreferencesKey("compression")
         val COMMENT_ICON = stringPreferencesKey("comment_icon")
         val COMMENT_COLOR = longPreferencesKey("comment_color")
+        val COMMENT_SIZE = floatPreferencesKey("comment_size_ratio")
         val PIN_HASH = stringPreferencesKey("pin_hash")
         val PIN_SALT = stringPreferencesKey("pin_salt")
     }
@@ -59,6 +62,7 @@ class PreferencesRepository(private val context: Context) {
                 ?: CompressionPreset.BALANCED,
             defaultCommentIcon = CommentIconStyle.fromName(prefs[Keys.COMMENT_ICON]),
             defaultCommentColorArgb = prefs[Keys.COMMENT_COLOR] ?: CommentBadgeColors.first(),
+            defaultCommentSizeRatio = (prefs[Keys.COMMENT_SIZE] ?: 0.072f).coerceIn(0.045f, 0.18f),
             hasPin = hash.isNotBlank() && salt.isNotBlank(),
             pinHash = hash,
             pinSalt = salt
@@ -87,6 +91,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setDefaultCommentColor(colorArgb: Long) {
         context.folioDataStore.edit { it[Keys.COMMENT_COLOR] = colorArgb }
+    }
+
+    suspend fun setDefaultCommentSizeRatio(ratio: Float) {
+        context.folioDataStore.edit { it[Keys.COMMENT_SIZE] = ratio.coerceIn(0.045f, 0.18f) }
     }
 
     suspend fun setPin(pin: String) {

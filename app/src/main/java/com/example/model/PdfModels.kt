@@ -99,6 +99,10 @@ data class PdfAnnotation(
     val audioDurationMs: Long = 0L,
     val audioSizeRatio: Float = 0.11f,
     val commentIcon: String = CommentIconStyle.CHAT_BUBBLE.name,
+    val commentSizeRatio: Float = 0.072f,
+    val isFilled: Boolean = false,
+    val fillOpacity: Float = 0.28f,
+    val cornerRadiusRatio: Float = 0f,
     val timestamp: Long = System.currentTimeMillis()
 )
 

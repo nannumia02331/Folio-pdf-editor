@@ -97,6 +97,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -161,6 +162,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -171,9 +173,11 @@ fun PdfEditorScreen(
     defaultReadingTheme: ReadingTheme,
     defaultCommentIcon: CommentIconStyle,
     defaultCommentColorArgb: Long,
+    defaultCommentSizeRatio: Float,
     signatures: List<SavedSignatureEntity>,
     onSelectDefaultCommentIcon: (CommentIconStyle) -> Unit,
     onSelectDefaultCommentColor: (Long) -> Unit,
+    onSelectDefaultCommentSize: (Float) -> Unit,
     onBack: () -> Unit,
     onSaveDraftAnnotations: (Map<Int, List<PdfAnnotation>>) -> Unit,
     onSaveBookmarks: (Set<Int>) -> Unit,
@@ -212,6 +216,9 @@ fun PdfEditorScreen(
     // Active Tool Styling
     var selectedColor by remember { mutableStateOf(EditorSwatches[1]) } // Terracotta default
     var strokeRatio by remember { mutableFloatStateOf(0.006f) }
+    var shapeFilled by remember { mutableStateOf(false) }
+    var shapeFillOpacity by remember { mutableFloatStateOf(0.28f) }
+    var shapeCornerRadius by remember { mutableFloatStateOf(0f) }
     var selectedStamp by remember { mutableStateOf(AvailableStamps.first()) }
     var selectedSignature by remember(signatures) { mutableStateOf(signatures.firstOrNull()) }
     var selectedVoiceColorArgb by remember { mutableLongStateOf(VoiceBadgeColors.first()) }
@@ -465,6 +472,9 @@ fun PdfEditorScreen(
                             activeTool = activeTool,
                             selectedColor = selectedColor,
                             strokeRatio = strokeRatio,
+                            shapeFilled = shapeFilled,
+                            shapeFillOpacity = shapeFillOpacity,
+                            shapeCornerRadius = shapeCornerRadius,
                             selectedStamp = selectedStamp,
                             signatures = signatures,
                             selectedSignature = selectedSignature,
@@ -472,15 +482,20 @@ fun PdfEditorScreen(
                             voiceSizeRatio = defaultVoiceSizeRatio,
                             defaultCommentIcon = defaultCommentIcon,
                             defaultCommentColorArgb = defaultCommentColorArgb,
+                            defaultCommentSizeRatio = defaultCommentSizeRatio,
                             onSelectColor = { selectedColor = it },
                             onStrokeChange = { strokeRatio = it },
+                            onToggleShapeFilled = { shapeFilled = !shapeFilled },
+                            onShapeFillOpacityChange = { shapeFillOpacity = it },
+                            onShapeCornerRadiusChange = { shapeCornerRadius = it },
                             onSelectStamp = { selectedStamp = it },
                             onSelectSignature = { selectedSignature = it },
                             onNewSignature = { showSigPad = true },
                             onSelectVoiceColor = { selectedVoiceColorArgb = it },
                             onVoiceSizeChange = { defaultVoiceSizeRatio = it },
                             onSelectDefaultCommentIcon = onSelectDefaultCommentIcon,
-                            onSelectDefaultCommentColor = onSelectDefaultCommentColor
+                            onSelectDefaultCommentColor = onSelectDefaultCommentColor,
+                            onSelectDefaultCommentSize = onSelectDefaultCommentSize
                         )
                     }
                     // Main bottom tool dock
@@ -704,7 +719,7 @@ fun PdfEditorScreen(
                                             else -> Unit
                                         }
                                     }
-                                    .pointerInput(activeTool, currentPage, selectedColor, strokeRatio) {
+                                    .pointerInput(activeTool, currentPage, selectedColor, strokeRatio, shapeFilled, shapeFillOpacity, shapeCornerRadius) {
                                         val isDragTool = activeTool in setOf(
                                             EditorTool.INK,
                                             EditorTool.HIGHLIGHT,
@@ -794,7 +809,10 @@ fun PdfEditorScreen(
                                                                     type = t,
                                                                     colorArgb = if (t == AnnotationType.REDACTION) 0xFF000000L else selectedColor.toArgbLong(),
                                                                     strokeWidth = strokeRatio,
-                                                                    x1 = s.x, y1 = s.y, x2 = e.x, y2 = e.y
+                                                                    x1 = s.x, y1 = s.y, x2 = e.x, y2 = e.y,
+                                                                    isFilled = (t == AnnotationType.RECTANGLE || t == AnnotationType.CIRCLE) && shapeFilled,
+                                                                    fillOpacity = shapeFillOpacity,
+                                                                    cornerRadiusRatio = if (t == AnnotationType.RECTANGLE) shapeCornerRadius else 0f
                                                                 )
                                                             )
                                                         }
@@ -845,7 +863,10 @@ fun PdfEditorScreen(
                                                 type = t,
                                                 colorArgb = if (t == AnnotationType.REDACTION) 0xFF000000L else selectedColor.toArgbLong(),
                                                 strokeWidth = strokeRatio,
-                                                x1 = ls.x, y1 = ls.y, x2 = le.x, y2 = le.y
+                                                x1 = ls.x, y1 = ls.y, x2 = le.x, y2 = le.y,
+                                                isFilled = (t == AnnotationType.RECTANGLE || t == AnnotationType.CIRCLE) && shapeFilled,
+                                                fillOpacity = shapeFillOpacity,
+                                                cornerRadiusRatio = if (t == AnnotationType.RECTANGLE) shapeCornerRadius else 0f
                                             ),
                                             textMeasurer
                                         )
@@ -864,9 +885,9 @@ fun PdfEditorScreen(
                                 allowDirectMove = (activeTool == EditorTool.VIEW || activeTool == EditorTool.STICKY_NOTE),
                                 onSelectComment = { selectedCommentId = it },
                                 onOpenComment = { viewingNote = it },
-                                onMoveComment = { id, nx, ny ->
+                                onUpdateCommentTransform = { id, nx, ny, sz ->
                                     currentComments.find { it.id == id }?.let {
-                                        updateAnnotation(it.copy(x1 = nx, y1 = ny))
+                                        updateAnnotation(it.copy(x1 = nx, y1 = ny, commentSizeRatio = sz))
                                     }
                                 }
                             )
@@ -979,10 +1000,12 @@ fun PdfEditorScreen(
             pageNumber = currentPage + 1,
             defaultIcon = defaultCommentIcon,
             defaultColorArgb = defaultCommentColorArgb,
+            defaultSizeRatio = defaultCommentSizeRatio,
             onSelectDefaultIcon = onSelectDefaultCommentIcon,
             onSelectDefaultColor = onSelectDefaultCommentColor,
+            onSelectDefaultSize = onSelectDefaultCommentSize,
             onDismiss = { showNoteDialogAt = null },
-            onSave = { commentText, chosenIcon, chosenColor ->
+            onSave = { commentText, chosenIcon, chosenColor, chosenSize ->
                 val newNote = PdfAnnotation(
                     id = UUID.randomUUID().toString(),
                     type = AnnotationType.STICKY_NOTE,
@@ -991,6 +1014,7 @@ fun PdfEditorScreen(
                     y1 = pt.y,
                     text = commentText,
                     commentIcon = chosenIcon.name,
+                    commentSizeRatio = chosenSize,
                     timestamp = System.currentTimeMillis()
                 )
                 commitAnnotation(newNote)
@@ -1007,6 +1031,7 @@ fun PdfEditorScreen(
             pageNumber = currentPage + 1,
             onSelectDefaultIcon = onSelectDefaultCommentIcon,
             onSelectDefaultColor = onSelectDefaultCommentColor,
+            onSelectDefaultSize = onSelectDefaultCommentSize,
             onDismiss = { viewingNote = null },
             onUpdate = { updated ->
                 updateAnnotation(updated)
@@ -1114,6 +1139,9 @@ private fun ToolOptionsStrip(
     activeTool: EditorTool,
     selectedColor: Color,
     strokeRatio: Float,
+    shapeFilled: Boolean,
+    shapeFillOpacity: Float,
+    shapeCornerRadius: Float,
     selectedStamp: Pair<String, Long>,
     signatures: List<SavedSignatureEntity>,
     selectedSignature: SavedSignatureEntity?,
@@ -1121,15 +1149,20 @@ private fun ToolOptionsStrip(
     voiceSizeRatio: Float,
     defaultCommentIcon: CommentIconStyle,
     defaultCommentColorArgb: Long,
+    defaultCommentSizeRatio: Float,
     onSelectColor: (Color) -> Unit,
     onStrokeChange: (Float) -> Unit,
+    onToggleShapeFilled: () -> Unit,
+    onShapeFillOpacityChange: (Float) -> Unit,
+    onShapeCornerRadiusChange: (Float) -> Unit,
     onSelectStamp: (Pair<String, Long>) -> Unit,
     onSelectSignature: (SavedSignatureEntity) -> Unit,
     onNewSignature: () -> Unit,
     onSelectVoiceColor: (Long) -> Unit,
     onVoiceSizeChange: (Float) -> Unit,
     onSelectDefaultCommentIcon: (CommentIconStyle) -> Unit,
-    onSelectDefaultCommentColor: (Long) -> Unit
+    onSelectDefaultCommentColor: (Long) -> Unit,
+    onSelectDefaultCommentSize: (Float) -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1267,10 +1300,153 @@ private fun ToolOptionsStrip(
                         accentColor = Color(defaultCommentColorArgb.toInt()),
                         onSelectIcon = onSelectDefaultCommentIcon
                     )
-                    CommentColorPickerRow(
-                        selectedColorArgb = defaultCommentColorArgb,
-                        onSelectColor = onSelectDefaultCommentColor
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CommentColorPickerRow(
+                            selectedColorArgb = defaultCommentColorArgb,
+                            onSelectColor = onSelectDefaultCommentColor,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Slider(
+                            value = defaultCommentSizeRatio.coerceIn(0.045f, 0.18f),
+                            onValueChange = onSelectDefaultCommentSize,
+                            valueRange = 0.045f..0.18f,
+                            modifier = Modifier.width(104.dp)
+                        )
+                    }
+                }
+            }
+            EditorTool.SHAPE_RECT, EditorTool.SHAPE_CIRCLE -> {
+                val isRect = activeTool == EditorTool.SHAPE_RECT
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            EditorSwatches.forEach { swatch ->
+                                val isSel = swatch == selectedColor
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(swatch)
+                                        .border(
+                                            width = if (isSel) 2.5.dp else 1.dp,
+                                            color = if (isSel) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                                            shape = CircleShape
+                                        )
+                                        .clickable { onSelectColor(swatch) }
+                                )
+                            }
+                        }
+                        // Live mini shape preview
+                        Canvas(modifier = Modifier.size(34.dp)) {
+                            val pad = 4f
+                            val sz = Size(size.width - pad * 2, size.height - pad * 2)
+                            val tl = Offset(pad, pad)
+                            val strokeW = max(2f, strokeRatio * 360f)
+                            if (isRect) {
+                                val rPx = shapeCornerRadius.coerceIn(0f, 0.45f) * min(sz.width, sz.height)
+                                val cr = CornerRadius(rPx, rPx)
+                                if (shapeFilled && shapeFillOpacity > 0f) {
+                                    drawRoundRect(selectedColor.copy(alpha = shapeFillOpacity), tl, sz, cr)
+                                }
+                                drawRoundRect(selectedColor, tl, sz, cr, style = Stroke(width = strokeW))
+                            } else {
+                                if (shapeFilled && shapeFillOpacity > 0f) {
+                                    drawOval(selectedColor.copy(alpha = shapeFillOpacity), tl, sz)
+                                }
+                                drawOval(selectedColor, tl, sz, style = Stroke(width = strokeW))
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FilterChip(
+                            selected = shapeFilled,
+                            onClick = onToggleShapeFilled,
+                            label = { Text(if (shapeFilled) "Filled" else "Fill") },
+                            modifier = Modifier.testTag("shape_fill_toggle")
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Border",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Slider(
+                                value = strokeRatio,
+                                onValueChange = onStrokeChange,
+                                valueRange = 0.002f..0.016f,
+                                modifier = Modifier.width(84.dp)
+                            )
+                        }
+                        if (shapeFilled) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Opacity ${(shapeFillOpacity * 100).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Slider(
+                                    value = shapeFillOpacity,
+                                    onValueChange = onShapeFillOpacityChange,
+                                    valueRange = 0.05f..1f,
+                                    modifier = Modifier
+                                        .width(92.dp)
+                                        .testTag("shape_opacity_slider")
+                                )
+                            }
+                        }
+                        if (isRect) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Corner ${(shapeCornerRadius / 0.45f * 100).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Slider(
+                                    value = shapeCornerRadius,
+                                    onValueChange = onShapeCornerRadiusChange,
+                                    valueRange = 0f..0.45f,
+                                    modifier = Modifier
+                                        .width(92.dp)
+                                        .testTag("shape_corner_slider")
+                                )
+                            }
+                        }
+                    }
                 }
             }
             EditorTool.REDACT, EditorTool.ERASER -> {
@@ -1412,18 +1588,49 @@ private fun DrawScope.drawAnnotationPreview(ann: PdfAnnotation, textMeasurer: Te
             drawLine(baseColor, e, Offset((e.x - len * cos(angle + 0.45)).toFloat(), (e.y - len * sin(angle + 0.45)).toFloat()), sw)
         }
         AnnotationType.RECTANGLE -> {
-            drawRect(
-                color = baseColor,
-                topLeft = Offset(min(ann.x1, ann.x2) * w, min(ann.y1, ann.y2) * h),
-                size = Size(abs(ann.x2 - ann.x1) * w, abs(ann.y2 - ann.y1) * h),
-                style = Stroke(width = max(2.5f, ann.strokeWidth * w))
-            )
+            val tl = Offset(min(ann.x1, ann.x2) * w, min(ann.y1, ann.y2) * h)
+            val sz = Size(abs(ann.x2 - ann.x1) * w, abs(ann.y2 - ann.y1) * h)
+            val rPx = (ann.cornerRadiusRatio.coerceIn(0f, 0.45f) * min(sz.width, sz.height)).coerceAtLeast(0f)
+            val cr = CornerRadius(rPx, rPx)
+            if (ann.isFilled && ann.fillOpacity > 0f) {
+                val fillColor = Color(ann.colorArgb.toInt()).copy(alpha = ann.fillOpacity.coerceIn(0f, 1f))
+                if (rPx > 0f) {
+                    drawRoundRect(color = fillColor, topLeft = tl, size = sz, cornerRadius = cr)
+                } else {
+                    drawRect(color = fillColor, topLeft = tl, size = sz)
+                }
+            }
+            if (rPx > 0f) {
+                drawRoundRect(
+                    color = baseColor,
+                    topLeft = tl,
+                    size = sz,
+                    cornerRadius = cr,
+                    style = Stroke(width = max(2.5f, ann.strokeWidth * w))
+                )
+            } else {
+                drawRect(
+                    color = baseColor,
+                    topLeft = tl,
+                    size = sz,
+                    style = Stroke(width = max(2.5f, ann.strokeWidth * w))
+                )
+            }
         }
         AnnotationType.CIRCLE -> {
+            val tl = Offset(min(ann.x1, ann.x2) * w, min(ann.y1, ann.y2) * h)
+            val sz = Size(abs(ann.x2 - ann.x1) * w, abs(ann.y2 - ann.y1) * h)
+            if (ann.isFilled && ann.fillOpacity > 0f) {
+                drawOval(
+                    color = Color(ann.colorArgb.toInt()).copy(alpha = ann.fillOpacity.coerceIn(0f, 1f)),
+                    topLeft = tl,
+                    size = sz
+                )
+            }
             drawOval(
                 color = baseColor,
-                topLeft = Offset(min(ann.x1, ann.x2) * w, min(ann.y1, ann.y2) * h),
-                size = Size(abs(ann.x2 - ann.x1) * w, abs(ann.y2 - ann.y1) * h),
+                topLeft = tl,
+                size = sz,
                 style = Stroke(width = max(2.5f, ann.strokeWidth * w))
             )
         }

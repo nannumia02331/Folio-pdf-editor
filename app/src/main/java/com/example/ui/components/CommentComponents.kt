@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Help
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
@@ -59,6 +60,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -100,6 +103,8 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 fun CommentIconStyle.toVector(): ImageVector = when (this) {
@@ -257,6 +262,65 @@ fun CommentColorPickerRow(
 }
 
 @Composable
+fun CommentSizeSliderRow(
+    sizeRatio: Float,
+    iconStyle: CommentIconStyle,
+    accentColor: Color,
+    onSizeChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val clamped = sizeRatio.coerceIn(0.045f, 0.18f)
+    val previewDp = (22f + ((clamped - 0.045f) / (0.18f - 0.045f)) * 34f).dp
+    val pct = (((clamped - 0.045f) / (0.18f - 0.045f)) * 100f).roundToInt()
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Icon Size",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                )
+                Text(
+                    text = "$pct%",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = accentColor
+                )
+            }
+            Slider(
+                value = clamped,
+                onValueChange = onSizeChange,
+                valueRange = 0.045f..0.18f,
+                colors = SliderDefaults.colors(
+                    thumbColor = accentColor,
+                    activeTrackColor = accentColor
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("comment_size_slider")
+            )
+        }
+        Box(
+            modifier = Modifier.size(58.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            StylishCommentBadge(
+                iconStyle = iconStyle,
+                color = accentColor,
+                diameterDp = previewDp
+            )
+        }
+    }
+}
+
+@Composable
 fun CommentOverlayLayer(
     comments: List<PdfAnnotation>,
     pageSizePx: IntSize,
@@ -264,21 +328,30 @@ fun CommentOverlayLayer(
     allowDirectMove: Boolean,
     onSelectComment: (String?) -> Unit,
     onOpenComment: (PdfAnnotation) -> Unit,
-    onMoveComment: (commentId: String, newX: Float, newY: Float) -> Unit,
+    onUpdateCommentTransform: (commentId: String, newX: Float, newY: Float, newSizeRatio: Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (pageSizePx.width <= 1 || pageSizePx.height <= 1) return
     val density = LocalDensity.current
-    val badgeDiameterDp = with(density) { (pageSizePx.width * 0.072f).toDp() }.coerceIn(30.dp, 46.dp)
-    val badgeHalfPx = with(density) { badgeDiameterDp.toPx() / 2f }
+    val handleSizePx = with(density) { 24.dp.toPx() }
 
     Box(modifier = modifier.fillMaxSize()) {
         comments.forEach { note ->
             val isSelected = note.id == selectedCommentId
             var localX by remember(note.id, note.x1) { mutableFloatStateOf(note.x1) }
             var localY by remember(note.id, note.y1) { mutableFloatStateOf(note.y1) }
+            var localSize by remember(note.id, note.commentSizeRatio) {
+                mutableFloatStateOf(note.commentSizeRatio.coerceIn(0.045f, 0.18f))
+            }
             val iconStyle = remember(note.commentIcon) { CommentIconStyle.fromName(note.commentIcon) }
             val baseColor = Color(note.colorArgb.toInt())
+
+            val diameterPx = (localSize * pageSizePx.width).coerceIn(
+                with(density) { 24.dp.toPx() },
+                with(density) { 78.dp.toPx() }
+            )
+            val badgeDiameterDp = with(density) { diameterPx.toDp() }
+            val badgeHalfPx = diameterPx / 2f
 
             Box(
                 modifier = Modifier
@@ -288,40 +361,84 @@ fun CommentOverlayLayer(
                             y = (localY * pageSizePx.height - badgeHalfPx).roundToInt()
                         )
                     }
-                    .then(
-                        if (allowDirectMove) {
-                            Modifier.pointerInput(note.id, pageSizePx) {
-                                detectDragGestures(
-                                    onDragStart = { onSelectComment(note.id) },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        localX = (localX + dragAmount.x / pageSizePx.width.coerceAtLeast(1))
-                                            .coerceIn(0.05f, 0.95f)
-                                        localY = (localY + dragAmount.y / pageSizePx.height.coerceAtLeast(1))
-                                            .coerceIn(0.04f, 0.96f)
-                                    },
-                                    onDragEnd = {
-                                        onMoveComment(note.id, localX, localY)
-                                    }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .then(
+                            if (allowDirectMove) {
+                                Modifier.pointerInput(note.id, pageSizePx) {
+                                    detectDragGestures(
+                                        onDragStart = { onSelectComment(note.id) },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            localX = (localX + dragAmount.x / pageSizePx.width.coerceAtLeast(1))
+                                                .coerceIn(0.05f, 0.95f)
+                                            localY = (localY + dragAmount.y / pageSizePx.height.coerceAtLeast(1))
+                                                .coerceIn(0.04f, 0.96f)
+                                        },
+                                        onDragEnd = {
+                                            onUpdateCommentTransform(note.id, localX, localY, localSize)
+                                        }
+                                    )
+                                }
+                            } else Modifier
+                        )
+                        .pointerInput(note.id, allowDirectMove) {
+                            detectTapGestures(
+                                onTap = {
+                                    onSelectComment(note.id)
+                                    onOpenComment(note)
+                                }
+                            )
+                        }
+                ) {
+                    StylishCommentBadge(
+                        iconStyle = iconStyle,
+                        color = baseColor,
+                        diameterDp = badgeDiameterDp,
+                        isSelected = isSelected
+                    )
+                }
+
+                // Live corner resize handle when selected
+                if (isSelected && allowDirectMove) {
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    x = (diameterPx - handleSizePx * 0.45f).roundToInt(),
+                                    y = (diameterPx - handleSizePx * 0.45f).roundToInt()
                                 )
                             }
-                        } else Modifier
-                    )
-                    .pointerInput(note.id, allowDirectMove) {
-                        detectTapGestures(
-                            onTap = {
-                                onSelectComment(note.id)
-                                onOpenComment(note)
-                            }
+                            .size(24.dp)
+                            .shadow(4.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .border(1.5.dp, baseColor, CircleShape)
+                            .pointerInput(note.id, pageSizePx) {
+                                detectDragGestures(
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        val delta = max(dragAmount.x, dragAmount.y) / pageSizePx.width.coerceAtLeast(1)
+                                        val rawDelta = (dragAmount.x + dragAmount.y) * 0.6f / pageSizePx.width.coerceAtLeast(1)
+                                        val applied = if (abs(rawDelta) > 0f) rawDelta else delta
+                                        localSize = (localSize + applied).coerceIn(0.045f, 0.18f)
+                                    },
+                                    onDragEnd = {
+                                        onUpdateCommentTransform(note.id, localX, localY, localSize)
+                                    }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.OpenInFull,
+                            contentDescription = "Resize comment icon",
+                            tint = baseColor,
+                            modifier = Modifier.size(13.dp)
                         )
                     }
-            ) {
-                StylishCommentBadge(
-                    iconStyle = iconStyle,
-                    color = baseColor,
-                    diameterDp = badgeDiameterDp,
-                    isSelected = isSelected
-                )
+                }
             }
         }
     }
@@ -332,14 +449,19 @@ fun AddCommentDialog(
     pageNumber: Int,
     defaultIcon: CommentIconStyle,
     defaultColorArgb: Long,
+    defaultSizeRatio: Float,
     onSelectDefaultIcon: (CommentIconStyle) -> Unit,
     onSelectDefaultColor: (Long) -> Unit,
+    onSelectDefaultSize: (Float) -> Unit,
     onDismiss: () -> Unit,
-    onSave: (text: String, icon: CommentIconStyle, colorArgb: Long) -> Unit
+    onSave: (text: String, icon: CommentIconStyle, colorArgb: Long, sizeRatio: Float) -> Unit
 ) {
     var text by remember { mutableStateOf("") }
     var chosenIcon by remember(defaultIcon) { mutableStateOf(defaultIcon) }
     var chosenColorArgb by remember(defaultColorArgb) { mutableLongStateOf(defaultColorArgb) }
+    var chosenSizeRatio by remember(defaultSizeRatio) {
+        mutableFloatStateOf(defaultSizeRatio.coerceIn(0.045f, 0.18f))
+    }
     val accent = Color(chosenColorArgb.toInt())
     val accentLight = remember(accent) { lighten(accent, 0.18f) }
 
@@ -469,6 +591,16 @@ fun AddCommentDialog(
                         )
                     }
 
+                    CommentSizeSliderRow(
+                        sizeRatio = chosenSizeRatio,
+                        iconStyle = chosenIcon,
+                        accentColor = accent,
+                        onSizeChange = { ratio ->
+                            chosenSizeRatio = ratio
+                            onSelectDefaultSize(ratio)
+                        }
+                    )
+
                     Spacer(Modifier.height(2.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -483,7 +615,7 @@ fun AddCommentDialog(
                             onClick = {
                                 val trimmed = text.trim()
                                 if (trimmed.isNotEmpty()) {
-                                    onSave(trimmed, chosenIcon, chosenColorArgb)
+                                    onSave(trimmed, chosenIcon, chosenColorArgb, chosenSizeRatio)
                                 }
                             },
                             enabled = text.isNotBlank(),
@@ -509,6 +641,7 @@ fun CommentViewerDialog(
     pageNumber: Int,
     onSelectDefaultIcon: (CommentIconStyle) -> Unit,
     onSelectDefaultColor: (Long) -> Unit,
+    onSelectDefaultSize: (Float) -> Unit,
     onDismiss: () -> Unit,
     onUpdate: (updated: PdfAnnotation) -> Unit,
     onDelete: () -> Unit
@@ -521,6 +654,9 @@ fun CommentViewerDialog(
     var editText by remember(note.id) { mutableStateOf(note.text) }
     var chosenIcon by remember(note.id) { mutableStateOf(CommentIconStyle.fromName(note.commentIcon)) }
     var chosenColorArgb by remember(note.id) { mutableLongStateOf(note.colorArgb) }
+    var chosenSizeRatio by remember(note.id) {
+        mutableFloatStateOf(note.commentSizeRatio.coerceIn(0.045f, 0.18f))
+    }
     var copiedFeedback by remember { mutableStateOf(false) }
 
     val accent = Color(chosenColorArgb.toInt())
@@ -715,7 +851,8 @@ fun CommentViewerDialog(
                                         note.copy(
                                             text = editText.trim().ifBlank { note.text },
                                             commentIcon = style.name,
-                                            colorArgb = chosenColorArgb
+                                            colorArgb = chosenColorArgb,
+                                            commentSizeRatio = chosenSizeRatio
                                         )
                                     )
                                 }
@@ -733,7 +870,25 @@ fun CommentViewerDialog(
                                         note.copy(
                                             text = editText.trim().ifBlank { note.text },
                                             commentIcon = chosenIcon.name,
-                                            colorArgb = argb
+                                            colorArgb = argb,
+                                            commentSizeRatio = chosenSizeRatio
+                                        )
+                                    )
+                                }
+                            )
+                            CommentSizeSliderRow(
+                                sizeRatio = chosenSizeRatio,
+                                iconStyle = chosenIcon,
+                                accentColor = accent,
+                                onSizeChange = { ratio ->
+                                    chosenSizeRatio = ratio
+                                    onSelectDefaultSize(ratio)
+                                    onUpdate(
+                                        note.copy(
+                                            text = editText.trim().ifBlank { note.text },
+                                            commentIcon = chosenIcon.name,
+                                            colorArgb = chosenColorArgb,
+                                            commentSizeRatio = ratio
                                         )
                                     )
                                 }
@@ -787,7 +942,8 @@ fun CommentViewerDialog(
                                             note.copy(
                                                 text = cleaned,
                                                 commentIcon = chosenIcon.name,
-                                                colorArgb = chosenColorArgb
+                                                colorArgb = chosenColorArgb,
+                                                commentSizeRatio = chosenSizeRatio
                                             )
                                         )
                                     }
@@ -833,7 +989,8 @@ fun CommentViewerDialog(
                                             note.copy(
                                                 text = cleaned,
                                                 commentIcon = chosenIcon.name,
-                                                colorArgb = chosenColorArgb
+                                                colorArgb = chosenColorArgb,
+                                                commentSizeRatio = chosenSizeRatio
                                             )
                                         )
                                     }

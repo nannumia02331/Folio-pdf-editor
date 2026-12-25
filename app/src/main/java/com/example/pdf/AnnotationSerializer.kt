@@ -67,6 +67,14 @@ object AnnotationSerializer {
         }
         if (ann.type == AnnotationType.STICKY_NOTE) {
             put("cIcon", ann.commentIcon)
+            put("cSz", ann.commentSizeRatio.toDouble())
+        }
+        if (ann.type == AnnotationType.RECTANGLE || ann.type == AnnotationType.CIRCLE) {
+            put("filled", ann.isFilled)
+            put("fillAlpha", ann.fillOpacity.toDouble())
+            if (ann.type == AnnotationType.RECTANGLE) {
+                put("cr", ann.cornerRadiusRatio.toDouble())
+            }
         }
         if (ann.points.isNotEmpty()) {
             put("pts", encodePointList(ann.points))
@@ -95,6 +103,10 @@ object AnnotationSerializer {
             audioDurationMs = obj.optLong("audioDur", 0L),
             audioSizeRatio = obj.optDouble("audioSz", 0.11).toFloat().coerceIn(0.06f, 0.28f),
             commentIcon = obj.optString("cIcon", com.example.model.CommentIconStyle.CHAT_BUBBLE.name),
+            commentSizeRatio = obj.optDouble("cSz", 0.072).toFloat().coerceIn(0.045f, 0.18f),
+            isFilled = obj.optBoolean("filled", false),
+            fillOpacity = obj.optDouble("fillAlpha", 0.28).toFloat().coerceIn(0f, 1f),
+            cornerRadiusRatio = obj.optDouble("cr", 0.0).toFloat().coerceIn(0f, 0.45f),
             timestamp = obj.optLong("ts", System.currentTimeMillis()),
             points = obj.optJSONArray("pts")?.let { decodePointList(it) }.orEmpty(),
             signatureStrokes = obj.optJSONArray("sig")?.let { decodeStrokes(it) }.orEmpty()
