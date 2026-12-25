@@ -56,11 +56,16 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.fonts.CustomFontManager
 import com.example.model.ArrowStyle
+import com.example.model.AttachmentKind
+import com.example.model.CustomFontItem
+import com.example.model.HighlightStyle
 import com.example.ui.theme.EditorSwatches
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -79,14 +84,18 @@ fun CompactAddTextDialog(
     initialColor: Color,
     initialOpacity: Float,
     onDismiss: () -> Unit,
-    onPlace: (text: String, color: Color, opacity: Float) -> Unit
+    onPlace: (text: String, color: Color, opacity: Float, fontPath: String) -> Unit,
+    availableFonts: List<CustomFontItem> = emptyList(),
+    initialFontPath: String = ""
 ) {
     var text by remember { mutableStateOf("") }
     var chosenColor by remember(initialColor) { mutableStateOf(initialColor) }
     var chosenOpacity by remember(initialOpacity) { mutableFloatStateOf(initialOpacity.coerceIn(0.15f, 1f)) }
+    var chosenFontPath by remember(initialFontPath) { mutableStateOf(initialFontPath) }
 
     val solidAccent = chosenColor.copy(alpha = 1f)
     val accentLight = remember(solidAccent) { lightenAccent(solidAccent, 0.24f) }
+    val chosenFontFamily = remember(chosenFontPath) { CustomFontManager.loadComposeFontFamily(chosenFontPath) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -143,7 +152,8 @@ fun CompactAddTextDialog(
                         maxLines = 3,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = chosenColor.copy(alpha = chosenOpacity),
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = chosenFontFamily ?: FontFamily.Default
                         ),
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -232,6 +242,16 @@ fun CompactAddTextDialog(
                         }
                     }
 
+                    if (availableFonts.isNotEmpty()) {
+                        FontPickerChipRow(
+                            availableFonts = availableFonts,
+                            selectedFontPath = chosenFontPath,
+                            accentColor = solidAccent,
+                            onSelectFontPath = { chosenFontPath = it },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
                     // Tight footer: Cancel | Colorful Place button
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -249,7 +269,7 @@ fun CompactAddTextDialog(
                             onClick = {
                                 val trimmed = text.trim()
                                 if (trimmed.isNotEmpty()) {
-                                    onPlace(trimmed, chosenColor, chosenOpacity)
+                                    onPlace(trimmed, chosenColor, chosenOpacity, chosenFontPath)
                                 }
                             },
                             enabled = text.isNotBlank(),
@@ -502,6 +522,128 @@ fun BadgeTransformBar(
                 modifier = Modifier.testTag("lock_badge_done_button")
             ) {
                 Text("Done", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+@Composable
+fun HighlightStylePickerRow(
+    selectedStyle: HighlightStyle,
+    accentColor: Color,
+    onSelectStyle: (HighlightStyle) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        HighlightStyle.entries.forEach { style ->
+            val isSel = style == selectedStyle
+            val strokeColor = if (isSel) accentColor else MaterialTheme.colorScheme.onSurface
+            Surface(
+                onClick = { onSelectStyle(style) },
+                shape = RoundedCornerShape(10.dp),
+                color = if (isSel) accentColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    width = if (isSel) 1.6.dp else 1.dp,
+                    color = if (isSel) accentColor else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .testTag("highlight_style_${style.name.lowercase()}")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Canvas(modifier = Modifier.size(width = 28.dp, height = 14.dp)) {
+                        val cy = size.height / 2f
+                        if (style == HighlightStyle.STRAIGHT) {
+                            drawLine(
+                                color = strokeColor.copy(alpha = 0.72f),
+                                start = Offset(1f, cy),
+                                end = Offset(size.width - 1f, cy),
+                                strokeWidth = 6.dp.toPx(),
+                                cap = StrokeCap.Butt
+                            )
+                        } else {
+                            val p = Path().apply {
+                                moveTo(1f, cy + 2f)
+                                quadraticTo(size.width * 0.25f, cy - 5f, size.width * 0.5f, cy + 1f)
+                                quadraticTo(size.width * 0.75f, cy + 6f, size.width - 1f, cy - 2f)
+                            }
+                            drawPath(
+                                path = p,
+                                color = strokeColor.copy(alpha = 0.72f),
+                                style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = style.labelEn,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = if (isSel) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AttachmentKindPickerRow(
+    selectedKind: AttachmentKind,
+    onSelectKind: (AttachmentKind) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AttachmentKind.entries.forEach { kind ->
+            val isSel = kind == selectedKind
+            val tint = Color(kind.defaultColorArgb().toInt())
+            Surface(
+                onClick = { onSelectKind(kind) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (isSel) tint.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    width = if (isSel) 1.6.dp else 1.dp,
+                    color = if (isSel) tint else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .testTag("attach_strip_${kind.name.lowercase()}")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        imageVector = kind.toVector(),
+                        contentDescription = kind.labelEn,
+                        tint = if (isSel) tint else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = kind.labelEn,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = if (isSel) tint else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }

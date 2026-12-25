@@ -124,6 +124,7 @@ private fun lightenVoice(color: Color, amount: Float = 0.22f): Color = Color(
 fun ColorfulVoiceBadge(
     color: Color,
     sizePx: Float,
+    showCircle: Boolean = true,
     isTransforming: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -136,40 +137,74 @@ fun ColorfulVoiceBadge(
         label = "voice_badge_scale"
     )
 
-    Box(
-        modifier = modifier
-            .scale(scale)
-            .size(diameterDp)
-            .then(
-                if (isTransforming) {
-                    Modifier
-                        .border(
-                            width = 2.5.dp,
-                            color = color.copy(alpha = 0.9f),
-                            shape = CircleShape
+    if (showCircle) {
+        Box(
+            modifier = modifier
+                .scale(scale)
+                .size(diameterDp)
+                .then(
+                    if (isTransforming) {
+                        Modifier
+                            .border(
+                                width = 2.5.dp,
+                                color = color.copy(alpha = 0.9f),
+                                shape = CircleShape
+                            )
+                            .padding(3.dp)
+                    } else Modifier
+                )
+                .shadow(
+                    elevation = if (isTransforming) 8.dp else if (color.alpha > 0.7f) 5.dp else 1.dp,
+                    shape = CircleShape
+                )
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(lighterColor, color)))
+                .border(
+                    width = 1.8.dp,
+                    color = Color.White.copy(alpha = color.alpha.coerceIn(0.45f, 1f)),
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Mic,
+                contentDescription = "Voice annotation",
+                tint = Color.White.copy(alpha = color.alpha.coerceIn(0.55f, 1f)),
+                modifier = Modifier.size(diameterDp * 0.54f)
+            )
+        }
+    } else {
+        // Pure colorful mic icon without circle background
+        Box(
+            modifier = modifier
+                .scale(scale)
+                .size(diameterDp)
+                .then(
+                    if (isTransforming) {
+                        Modifier.border(
+                            width = 2.dp,
+                            color = color.copy(alpha = 0.85f),
+                            shape = RoundedCornerShape(8.dp)
                         )
-                        .padding(3.dp)
-                } else Modifier
+                    } else Modifier
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Mic,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = (color.alpha * 0.75f).coerceIn(0.2f, 0.85f)),
+                modifier = Modifier
+                    .size(diameterDp * 0.88f)
+                    .offset(x = 0.8.dp, y = 0.8.dp)
             )
-            .shadow(
-                elevation = if (isTransforming) 8.dp else if (color.alpha > 0.7f) 5.dp else 1.dp,
-                shape = CircleShape
+            Icon(
+                imageVector = Icons.Filled.Mic,
+                contentDescription = "Voice annotation",
+                tint = color,
+                modifier = Modifier.size(diameterDp * 0.84f)
             )
-            .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(lighterColor, color)))
-            .border(
-                width = 1.8.dp,
-                color = Color.White.copy(alpha = color.alpha.coerceIn(0.45f, 1f)),
-                shape = CircleShape
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Mic,
-            contentDescription = "Voice annotation",
-            tint = Color.White.copy(alpha = color.alpha.coerceIn(0.55f, 1f)),
-            modifier = Modifier.size(diameterDp * 0.54f)
-        )
+        }
     }
 }
 
@@ -241,6 +276,7 @@ fun AudioNoteOverlayLayer(
                 ColorfulVoiceBadge(
                     color = baseColor,
                     sizePx = diameterPx,
+                    showCircle = note.showCircleBackground,
                     isTransforming = isTransforming
                 )
             }
@@ -296,7 +332,8 @@ fun AddVoiceNoteDialog(
     initialColorArgb: Long,
     initialSizeRatio: Float,
     onDismiss: () -> Unit,
-    onSave: (audio: AudioAssetResult, colorArgb: Long, sizeRatio: Float, label: String) -> Unit
+    onSave: (audio: AudioAssetResult, colorArgb: Long, sizeRatio: Float, showCircle: Boolean, label: String) -> Unit,
+    initialShowCircle: Boolean = true
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -311,6 +348,7 @@ fun AddVoiceNoteDialog(
     var label by remember { mutableStateOf("Voice Note") }
     var selectedColorArgb by remember { mutableLongStateOf(initialColorArgb) }
     var sizeRatio by remember { mutableFloatStateOf(initialSizeRatio.coerceIn(0.028f, 0.28f)) }
+    var showCircle by remember(initialShowCircle) { mutableStateOf(initialShowCircle) }
 
     DisposableEffect(Unit) {
         onDispose { recorder.release() }
@@ -541,43 +579,54 @@ fun AddVoiceNoteDialog(
                         }
                     }
 
-                    // Row 2: Centered circular color swatch picker
+                    // Row 2: Color swatches + Circle/Icon-only toggle
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        VoiceBadgeColors.forEach { argb ->
-                            val c = Color(argb.toInt())
-                            val isSel = stripColorAlpha(argb) == currentRgb
-                            Box(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(c)
-                                    .border(
-                                        width = if (isSel) 2.5.dp else 1.dp,
-                                        color = if (isSel) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.7f),
-                                        shape = CircleShape
-                                    )
-                                    .clickable {
-                                        selectedColorArgb = withColorAlpha(argb, currentAlpha)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isSel) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Check,
-                                        contentDescription = "Selected voice color",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(15.dp)
-                                    )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            VoiceBadgeColors.forEach { argb ->
+                                val c = Color(argb.toInt())
+                                val isSel = stripColorAlpha(argb) == currentRgb
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(c)
+                                        .border(
+                                            width = if (isSel) 2.5.dp else 1.dp,
+                                            color = if (isSel) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.7f),
+                                            shape = CircleShape
+                                        )
+                                        .clickable {
+                                            selectedColorArgb = withColorAlpha(argb, currentAlpha)
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isSel) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Check,
+                                            contentDescription = "Selected voice color",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
+                        IconShapeStyleToggle(
+                            showCircle = showCircle,
+                            accentColor = solidAccent,
+                            onChangeShowCircle = { showCircle = it }
+                        )
                     }
 
                     // Row 3: Opacity | Divider | Size + Live colorful mic badge preview
@@ -664,6 +713,7 @@ fun AddVoiceNoteDialog(
                             ColorfulVoiceBadge(
                                 color = if (isRecording) CrimsonError else selectedColor,
                                 sizePx = with(LocalDensity.current) { previewDp.toPx() },
+                                showCircle = showCircle,
                                 isTransforming = isRecording
                             )
                         }
@@ -718,7 +768,7 @@ fun AddVoiceNoteDialog(
                         Button(
                             onClick = {
                                 val audio = pendingAudio ?: return@Button
-                                onSave(audio, selectedColorArgb, sizeRatio, label.trim().ifBlank { "Voice Note" })
+                                onSave(audio, selectedColorArgb, sizeRatio, showCircle, label.trim().ifBlank { "Voice Note" })
                             },
                             enabled = pendingAudio != null && !isRecording,
                             shape = RoundedCornerShape(12.dp),

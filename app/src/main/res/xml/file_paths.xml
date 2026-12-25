@@ -2,6 +2,8 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="pdf_docs" path="documents/" />
     <files-path name="pdf_exports" path="exports/" />
+    <files-path name="attachments" path="attachments/" />
+    <files-path name="audio_notes" path="audio_notes/" />
     <cache-path name="scans" path="scans/" />
     <cache-path name="shared" path="shared/" />
 </paths>

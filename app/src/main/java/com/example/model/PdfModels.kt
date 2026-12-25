@@ -16,7 +16,8 @@ enum class AnnotationType {
     STAMP,
     SIGNATURE,
     REDACTION,
-    AUDIO_NOTE
+    AUDIO_NOTE,
+    ATTACHMENT
 }
 
 enum class ArrowStyle(val labelEn: String) {
@@ -29,6 +30,34 @@ enum class ArrowStyle(val labelEn: String) {
             entries.firstOrNull { it.name == name } ?: STRAIGHT
     }
 }
+
+enum class HighlightStyle(val labelEn: String) {
+    FREEHAND("Free"),
+    STRAIGHT("Straight");
+
+    companion object {
+        fun fromName(name: String?): HighlightStyle =
+            entries.firstOrNull { it.name == name } ?: FREEHAND
+    }
+}
+
+enum class AttachmentKind(val labelEn: String, val labelBn: String, val mimeType: String) {
+    IMAGE("Image", "ছবি", "image/*"),
+    VIDEO("Video", "ভিডিও", "video/*"),
+    AUDIO("Audio", "অডিও", "audio/*"),
+    LINK("Link", "লিঙ্ক", "text/uri-list");
+
+    companion object {
+        fun fromName(name: String?): AttachmentKind =
+            entries.firstOrNull { it.name == name } ?: LINK
+    }
+}
+
+data class CustomFontItem(
+    val id: String,
+    val name: String,
+    val filePath: String
+)
 
 enum class EditorTool(val labelEn: String, val labelBn: String) {
     VIEW("View", "দেখুন"),
@@ -45,7 +74,8 @@ enum class EditorTool(val labelEn: String, val labelBn: String) {
     STAMP("Stamp", "স্ট্যাম্প"),
     SIGNATURE("Sign", "স্বাক্ষর"),
     REDACT("Redact", "রিড্যাক্ট"),
-    ERASER("Erase", "মুছুন")
+    ERASER("Erase", "মুছুন"),
+    ATTACHMENT("Attach", "সংযুক্তি")
 }
 
 enum class ReadingTheme(val labelEn: String, val labelBn: String) {
@@ -115,6 +145,13 @@ data class PdfAnnotation(
     val fillOpacity: Float = 0.28f,
     val cornerRadiusRatio: Float = 0f,
     val arrowStyle: String = ArrowStyle.STRAIGHT.name,
+    val showCircleBackground: Boolean = true,
+    val highlightStyle: String = HighlightStyle.FREEHAND.name,
+    val fontPath: String = "",
+    val attachmentKind: String = AttachmentKind.LINK.name,
+    val attachmentUriOrPath: String = "",
+    val attachmentSizeRatio: Float = 0.085f,
+    val attachmentMimeType: String = "",
     val timestamp: Long = System.currentTimeMillis()
 )
 
@@ -148,7 +185,18 @@ val AvailableStamps = listOf(
     "PAID" to 0xFF1E7E63L,
     "URGENT" to 0xFFE05219L,
     "✓" to 0xFF1E7E63L,
-    "✕" to 0xFFC62828L,
+    "✘" to 0xFFC62828L,
+)
+
+val AttachmentBadgeColors = listOf(
+    0xFF2D5BD6L, // Cobalt (Image)
+    0xFFE91E63L, // Rose (Video)
+    0xFFE05219L, // Terracotta (Audio)
+    0xFF1E7E63L, // Emerald (Link)
+    0xFF7B1FA2L, // Violet
+    0xFFFF9800L, // Amber
+    0xFF00897BL, // Teal
+    0xFF37474FL, // Deep Slate
 )
 
 val VoiceBadgeColors = listOf(

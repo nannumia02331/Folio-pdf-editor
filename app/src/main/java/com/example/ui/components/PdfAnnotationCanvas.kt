@@ -13,11 +13,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.example.fonts.CustomFontManager
 import com.example.model.AnnotationType
 import com.example.model.ArrowStyle
+import com.example.model.HighlightStyle
 import com.example.model.NormalizedPoint
 import com.example.model.PdfAnnotation
 import com.example.ui.theme.CobaltTertiary
@@ -42,10 +45,18 @@ val MovableAnnotationTypes = setOf(
 fun findAnnotationNear(list: List<PdfAnnotation>, pt: NormalizedPoint): PdfAnnotation? {
     return list.findLast { ann ->
         when (ann.type) {
-            AnnotationType.INK, AnnotationType.HIGHLIGHT ->
+            AnnotationType.INK ->
                 ann.points.any { hypot(it.x - pt.x, it.y - pt.y) < 0.045f }
+            AnnotationType.HIGHLIGHT ->
+                if (ann.points.isNotEmpty()) {
+                    ann.points.any { hypot(it.x - pt.x, it.y - pt.y) < 0.045f }
+                } else {
+                    distToSegment(pt.x, pt.y, ann.x1, ann.y1, ann.x2, ann.y2) < 0.045f
+                }
             AnnotationType.AUDIO_NOTE ->
                 hypot(ann.x1 - pt.x, ann.y1 - pt.y) < max(0.06f, ann.audioSizeRatio * 0.6f)
+            AnnotationType.ATTACHMENT ->
+                hypot(ann.x1 - pt.x, ann.y1 - pt.y) < max(0.06f, ann.attachmentSizeRatio * 0.6f)
             AnnotationType.STICKY_NOTE ->
                 hypot(ann.x1 - pt.x, ann.y1 - pt.y) < max(0.055f, ann.commentSizeRatio * 0.6f)
             AnnotationType.TEXT_BOX, AnnotationType.STAMP ->
@@ -61,7 +72,11 @@ fun findMovableAnnotationNear(list: List<PdfAnnotation>, pt: NormalizedPoint): P
         if (ann.type !in MovableAnnotationTypes) return@findLast false
         when (ann.type) {
             AnnotationType.HIGHLIGHT ->
-                ann.points.any { hypot(it.x - pt.x, it.y - pt.y) < 0.055f }
+                if (ann.points.isNotEmpty()) {
+                    ann.points.any { hypot(it.x - pt.x, it.y - pt.y) < 0.055f }
+                } else {
+                    distToSegment(pt.x, pt.y, ann.x1, ann.y1, ann.x2, ann.y2) < 0.048f
+                }
             AnnotationType.UNDERLINE, AnnotationType.STRIKETHROUGH, AnnotationType.LINE ->
                 distToSegment(pt.x, pt.y, ann.x1, ann.y1, ann.x2, ann.y2) < 0.045f
             AnnotationType.ARROW ->
@@ -131,18 +146,34 @@ fun transformAnnotationByGesture(
     val safeZoom = zoom.coerceIn(0.6f, 1.8f)
     return when (ann.type) {
         AnnotationType.HIGHLIGHT, AnnotationType.INK -> {
-            if (ann.points.isEmpty()) return ann
-            val cx = ann.points.map { it.x }.average().toFloat()
-            val cy = ann.points.map { it.y }.average().toFloat()
-            val updatedPts = ann.points.map { p ->
-                NormalizedPoint(
-                    x = (cx + (p.x - cx) * safeZoom + panNormX).coerceIn(0f, 1f),
-                    y = (cy + (p.y - cy) * safeZoom + panNormY).coerceIn(0f, 1f)
+            if (ann.points.isNotEmpty()) {
+                val cx = ann.points.map { it.x }.average().toFloat()
+                val cy = ann.points.map { it.y }.average().toFloat()
+                val updatedPts = ann.points.map { p ->
+                    NormalizedPoint(
+                        x = (cx + (p.x - cx) * safeZoom + panNormX).coerceIn(0f, 1f),
+                        y = (cy + (p.y - cy) * safeZoom + panNormY).coerceIn(0f, 1f)
+                    )
+                }
+                val nextStroke = (ann.strokeWidth * if (safeZoom != 1f) (0.5f + 0.5f * safeZoom) else 1f)
+                    .coerceIn(0.004f, 0.08f)
+                ann.copy(points = updatedPts, strokeWidth = nextStroke)
+            } else {
+                // Straight highlight bar
+                val cx = (ann.x1 + ann.x2) / 2f
+                val cy = (ann.y1 + ann.y2) / 2f
+                val halfW = (abs(ann.x2 - ann.x1) / 2f * safeZoom).coerceIn(0.015f, 0.49f)
+                val newCx = (cx + panNormX).coerceIn(halfW, 1f - halfW)
+                val newCy = (cy + panNormY).coerceIn(0.02f, 0.98f)
+                val left = (newCx - halfW).coerceIn(0f, 1f)
+                val right = (newCx + halfW).coerceIn(0f, 1f)
+                ann.copy(
+                    x1 = if (ann.x1 <= ann.x2) left else right,
+                    y1 = newCy,
+                    x2 = if (ann.x1 <= ann.x2) right else left,
+                    y2 = newCy
                 )
             }
-            val nextStroke = (ann.strokeWidth * if (safeZoom != 1f) (0.5f + 0.5f * safeZoom) else 1f)
-                .coerceIn(0.004f, 0.08f)
-            ann.copy(points = updatedPts, strokeWidth = nextStroke)
         }
         AnnotationType.UNDERLINE, AnnotationType.STRIKETHROUGH -> {
             val cx = (ann.x1 + ann.x2) / 2f
@@ -192,22 +223,34 @@ fun DrawScope.drawAnnotationPreview(
     val baseColor = Color(ann.colorArgb.toInt()).copy(alpha = ann.alpha)
     when (ann.type) {
         AnnotationType.INK, AnnotationType.HIGHLIGHT -> {
-            if (ann.points.size < 2) return
-            val path = Path().apply {
-                moveTo(ann.points.first().x * w, ann.points.first().y * h)
-                for (i in 1 until ann.points.size) {
-                    lineTo(ann.points[i].x * w, ann.points[i].y * h)
-                }
-            }
-            drawPath(
-                path = path,
-                color = baseColor,
-                style = Stroke(
-                    width = ann.strokeWidth * w,
-                    cap = if (ann.type == AnnotationType.HIGHLIGHT) StrokeCap.Square else StrokeCap.Round,
-                    join = StrokeJoin.Round
+            if (ann.type == AnnotationType.HIGHLIGHT &&
+                (HighlightStyle.fromName(ann.highlightStyle) == HighlightStyle.STRAIGHT || ann.points.isEmpty())
+            ) {
+                drawLine(
+                    color = baseColor,
+                    start = Offset(ann.x1 * w, ann.y1 * h),
+                    end = Offset(ann.x2 * w, ann.y2 * h),
+                    strokeWidth = max(4f, ann.strokeWidth * w),
+                    cap = StrokeCap.Butt
                 )
-            )
+            } else {
+                if (ann.points.size < 2) return
+                val path = Path().apply {
+                    moveTo(ann.points.first().x * w, ann.points.first().y * h)
+                    for (i in 1 until ann.points.size) {
+                        lineTo(ann.points[i].x * w, ann.points[i].y * h)
+                    }
+                }
+                drawPath(
+                    path = path,
+                    color = baseColor,
+                    style = Stroke(
+                        width = ann.strokeWidth * w,
+                        cap = if (ann.type == AnnotationType.HIGHLIGHT) StrokeCap.Square else StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+            }
         }
         AnnotationType.UNDERLINE, AnnotationType.STRIKETHROUGH, AnnotationType.LINE -> {
             drawLine(
@@ -342,19 +385,21 @@ fun DrawScope.drawAnnotationPreview(
             )
         }
         AnnotationType.TEXT_BOX -> {
+            val fontFamily = CustomFontManager.loadComposeFontFamily(ann.fontPath) ?: FontFamily.Default
             val measured = textMeasurer.measure(
                 text = ann.text,
                 style = TextStyle(
                     color = baseColor,
                     fontSize = (ann.fontSizeRatio * w / density).sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = if (ann.fontPath.isBlank()) FontWeight.Bold else FontWeight.Normal,
+                    fontFamily = fontFamily
                 )
             )
             drawText(measured, topLeft = Offset(ann.x1 * w, ann.y1 * h - measured.size.height))
         }
         AnnotationType.STICKY_NOTE -> Unit
         AnnotationType.STAMP -> {
-            val isSymbol = ann.text == "✓" || ann.text == "✕"
+            val isSymbol = ann.text == "✓" || ann.text == "✘" || ann.text == "✕"
             val measured = textMeasurer.measure(
                 text = ann.text,
                 style = TextStyle(
@@ -414,7 +459,7 @@ fun DrawScope.drawAnnotationPreview(
                 }
             }
         }
-        AnnotationType.AUDIO_NOTE -> Unit
+        AnnotationType.AUDIO_NOTE, AnnotationType.ATTACHMENT -> Unit
     }
 
     if (isSelectedForTransform) {
@@ -428,18 +473,18 @@ private fun DrawScope.drawSelectionBounds(ann: PdfAnnotation, w: Float, h: Float
     val maxX: Float
     val minY: Float
     val maxY: Float
-    if (ann.type == AnnotationType.HIGHLIGHT || ann.type == AnnotationType.INK) {
-        if (ann.points.isEmpty()) return
+    if ((ann.type == AnnotationType.HIGHLIGHT || ann.type == AnnotationType.INK) && ann.points.isNotEmpty()) {
         val extra = max(8f, ann.strokeWidth * w * 0.5f)
         minX = ann.points.minOf { it.x } * w - extra
         maxX = ann.points.maxOf { it.x } * w + extra
         minY = ann.points.minOf { it.y } * h - extra
         maxY = ann.points.maxOf { it.y } * h + extra
     } else {
+        val extraY = if (ann.type == AnnotationType.HIGHLIGHT) max(padPx, ann.strokeWidth * w * 0.55f) else padPx
         minX = min(ann.x1, ann.x2) * w - padPx
         maxX = max(ann.x1, ann.x2) * w + padPx
-        minY = min(ann.y1, ann.y2) * h - padPx
-        maxY = max(ann.y1, ann.y2) * h + padPx
+        minY = min(ann.y1, ann.y2) * h - extraY
+        maxY = max(ann.y1, ann.y2) * h + extraY
     }
     val tl = Offset(minX, minY)
     val sz = Size((maxX - minX).coerceAtLeast(24f), (maxY - minY).coerceAtLeast(24f))

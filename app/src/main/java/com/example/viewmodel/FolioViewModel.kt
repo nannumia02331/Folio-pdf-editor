@@ -391,6 +391,22 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepo.setDefaultCommentSizeRatio(ratio) }
     }
 
+    fun setDefaultCommentShowCircle(showCircle: Boolean) {
+        viewModelScope.launch { prefsRepo.setDefaultCommentShowCircle(showCircle) }
+    }
+
+    fun setDefaultVoiceShowCircle(showCircle: Boolean) {
+        viewModelScope.launch { prefsRepo.setDefaultVoiceShowCircle(showCircle) }
+    }
+
+    fun setDefaultTextFontPath(path: String) {
+        viewModelScope.launch { prefsRepo.setDefaultTextFontPath(path) }
+    }
+
+    fun setDefaultCommentFontPath(path: String) {
+        viewModelScope.launch { prefsRepo.setDefaultCommentFontPath(path) }
+    }
+
     fun setPin(pin: String) {
         viewModelScope.launch {
             prefsRepo.setPin(pin)

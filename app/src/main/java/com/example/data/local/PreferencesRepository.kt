@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Base64
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -29,7 +30,11 @@ data class UserPreferences(
     val defaultCompression: CompressionPreset = CompressionPreset.BALANCED,
     val defaultCommentIcon: CommentIconStyle = CommentIconStyle.CHAT_BUBBLE,
     val defaultCommentColorArgb: Long = CommentBadgeColors.first(),
-    val defaultCommentSizeRatio: Float = 0.072f,
+    val defaultCommentSizeRatio: Float = 0.062f,
+    val defaultCommentShowCircle: Boolean = true,
+    val defaultVoiceShowCircle: Boolean = true,
+    val defaultTextFontPath: String = "",
+    val defaultCommentFontPath: String = "",
     val hasPin: Boolean = false,
     val pinHash: String = "",
     val pinSalt: String = ""
@@ -44,6 +49,10 @@ class PreferencesRepository(private val context: Context) {
         val COMMENT_ICON = stringPreferencesKey("comment_icon")
         val COMMENT_COLOR = longPreferencesKey("comment_color")
         val COMMENT_SIZE = floatPreferencesKey("comment_size_ratio")
+        val COMMENT_SHOW_CIRCLE = booleanPreferencesKey("comment_show_circle")
+        val VOICE_SHOW_CIRCLE = booleanPreferencesKey("voice_show_circle")
+        val TEXT_FONT_PATH = stringPreferencesKey("text_font_path")
+        val COMMENT_FONT_PATH = stringPreferencesKey("comment_font_path")
         val PIN_HASH = stringPreferencesKey("pin_hash")
         val PIN_SALT = stringPreferencesKey("pin_salt")
     }
@@ -62,7 +71,11 @@ class PreferencesRepository(private val context: Context) {
                 ?: CompressionPreset.BALANCED,
             defaultCommentIcon = CommentIconStyle.fromName(prefs[Keys.COMMENT_ICON]),
             defaultCommentColorArgb = prefs[Keys.COMMENT_COLOR] ?: CommentBadgeColors.first(),
-            defaultCommentSizeRatio = (prefs[Keys.COMMENT_SIZE] ?: 0.072f).coerceIn(0.045f, 0.18f),
+            defaultCommentSizeRatio = (prefs[Keys.COMMENT_SIZE] ?: 0.062f).coerceIn(0.022f, 0.18f),
+            defaultCommentShowCircle = prefs[Keys.COMMENT_SHOW_CIRCLE] ?: true,
+            defaultVoiceShowCircle = prefs[Keys.VOICE_SHOW_CIRCLE] ?: true,
+            defaultTextFontPath = prefs[Keys.TEXT_FONT_PATH].orEmpty(),
+            defaultCommentFontPath = prefs[Keys.COMMENT_FONT_PATH].orEmpty(),
             hasPin = hash.isNotBlank() && salt.isNotBlank(),
             pinHash = hash,
             pinSalt = salt
@@ -94,7 +107,23 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun setDefaultCommentSizeRatio(ratio: Float) {
-        context.folioDataStore.edit { it[Keys.COMMENT_SIZE] = ratio.coerceIn(0.045f, 0.18f) }
+        context.folioDataStore.edit { it[Keys.COMMENT_SIZE] = ratio.coerceIn(0.022f, 0.18f) }
+    }
+
+    suspend fun setDefaultCommentShowCircle(showCircle: Boolean) {
+        context.folioDataStore.edit { it[Keys.COMMENT_SHOW_CIRCLE] = showCircle }
+    }
+
+    suspend fun setDefaultVoiceShowCircle(showCircle: Boolean) {
+        context.folioDataStore.edit { it[Keys.VOICE_SHOW_CIRCLE] = showCircle }
+    }
+
+    suspend fun setDefaultTextFontPath(path: String) {
+        context.folioDataStore.edit { it[Keys.TEXT_FONT_PATH] = path }
+    }
+
+    suspend fun setDefaultCommentFontPath(path: String) {
+        context.folioDataStore.edit { it[Keys.COMMENT_FONT_PATH] = path }
     }
 
     suspend fun setPin(pin: String) {

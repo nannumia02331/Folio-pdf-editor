@@ -64,10 +64,26 @@ object AnnotationSerializer {
         }
         if (ann.type == AnnotationType.AUDIO_NOTE) {
             put("audioSz", ann.audioSizeRatio.toDouble())
+            put("showCircle", ann.showCircleBackground)
         }
         if (ann.type == AnnotationType.STICKY_NOTE) {
             put("cIcon", ann.commentIcon)
             put("cSz", ann.commentSizeRatio.toDouble())
+            put("showCircle", ann.showCircleBackground)
+            if (ann.fontPath.isNotEmpty()) put("fontPath", ann.fontPath)
+        }
+        if (ann.type == AnnotationType.TEXT_BOX && ann.fontPath.isNotEmpty()) {
+            put("fontPath", ann.fontPath)
+        }
+        if (ann.type == AnnotationType.HIGHLIGHT) {
+            put("hlStyle", ann.highlightStyle)
+        }
+        if (ann.type == AnnotationType.ATTACHMENT) {
+            put("attKind", ann.attachmentKind)
+            put("attPath", ann.attachmentUriOrPath)
+            put("attSz", ann.attachmentSizeRatio.toDouble())
+            put("attMime", ann.attachmentMimeType)
+            put("showCircle", ann.showCircleBackground)
         }
         if (ann.type == AnnotationType.RECTANGLE || ann.type == AnnotationType.CIRCLE) {
             put("filled", ann.isFilled)
@@ -111,6 +127,13 @@ object AnnotationSerializer {
             fillOpacity = obj.optDouble("fillAlpha", 0.28).toFloat().coerceIn(0f, 1f),
             cornerRadiusRatio = obj.optDouble("cr", 0.0).toFloat().coerceIn(0f, 0.45f),
             arrowStyle = obj.optString("arrowStyle", com.example.model.ArrowStyle.STRAIGHT.name),
+            showCircleBackground = obj.optBoolean("showCircle", true),
+            highlightStyle = obj.optString("hlStyle", com.example.model.HighlightStyle.FREEHAND.name),
+            fontPath = obj.optString("fontPath", ""),
+            attachmentKind = obj.optString("attKind", com.example.model.AttachmentKind.LINK.name),
+            attachmentUriOrPath = obj.optString("attPath", ""),
+            attachmentSizeRatio = obj.optDouble("attSz", 0.085).toFloat().coerceIn(0.028f, 0.28f),
+            attachmentMimeType = obj.optString("attMime", ""),
             timestamp = obj.optLong("ts", System.currentTimeMillis()),
             points = obj.optJSONArray("pts")?.let { decodePointList(it) }.orEmpty(),
             signatureStrokes = obj.optJSONArray("sig")?.let { decodeStrokes(it) }.orEmpty()

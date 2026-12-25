@@ -68,6 +68,7 @@ import com.example.ui.components.CommentColorPickerRow
 import com.example.ui.components.CommentIconPickerRow
 import com.example.ui.components.CommentOpacitySliderRow
 import com.example.ui.components.CommentSizeSliderRow
+import com.example.ui.components.IconShapeStyleToggle
 import com.example.ui.components.PinDialog
 import com.example.ui.components.SignaturePadDialog
 import com.example.ui.components.StylishCommentBadge
@@ -84,6 +85,7 @@ fun SettingsScreen(
     onSetCommentIcon: (CommentIconStyle) -> Unit,
     onSetCommentColor: (Long) -> Unit,
     onSetCommentSize: (Float) -> Unit,
+    onSetCommentShowCircle: (Boolean) -> Unit = {},
     onSaveDrawnSignature: (String, List<List<NormalizedPoint>>, Long) -> Unit,
     onSaveTypedSignature: (String, String, Long) -> Unit,
     onDeleteSignature: (String) -> Unit,
@@ -219,7 +221,8 @@ fun SettingsScreen(
                         StylishCommentBadge(
                             iconStyle = preferences.defaultCommentIcon,
                             color = Color(preferences.defaultCommentColorArgb.toInt()),
-                            diameterDp = 42.dp
+                            diameterDp = 42.dp,
+                            showCircle = preferences.defaultCommentShowCircle
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -258,10 +261,17 @@ fun SettingsScreen(
                         }
                     )
                     Spacer(Modifier.height(6.dp))
+                    IconShapeStyleToggle(
+                        showCircle = preferences.defaultCommentShowCircle,
+                        accentColor = Color(preferences.defaultCommentColorArgb.toInt()),
+                        onChangeShowCircle = onSetCommentShowCircle
+                    )
+                    Spacer(Modifier.height(6.dp))
                     CommentSizeSliderRow(
                         sizeRatio = preferences.defaultCommentSizeRatio,
                         iconStyle = preferences.defaultCommentIcon,
                         accentColor = Color(preferences.defaultCommentColorArgb.toInt()),
+                        showCircle = preferences.defaultCommentShowCircle,
                         onSizeChange = onSetCommentSize
                     )
                 }

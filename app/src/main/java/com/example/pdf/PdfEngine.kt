@@ -639,21 +639,33 @@ object PdfEngine {
             val colorInt = Color.argb(a, Color.red(rawColor), Color.green(rawColor), Color.blue(rawColor))
             when (ann.type) {
                 AnnotationType.INK, AnnotationType.HIGHLIGHT -> {
-                    if (ann.points.size < 2) return@forEach
-                    val path = Path().apply {
-                        moveTo(ann.points.first().x * w, ann.points.first().y * h)
-                        for (i in 1 until ann.points.size) {
-                            lineTo(ann.points[i].x * w, ann.points[i].y * h)
+                    if (ann.type == AnnotationType.HIGHLIGHT &&
+                        (com.example.model.HighlightStyle.fromName(ann.highlightStyle) == com.example.model.HighlightStyle.STRAIGHT || ann.points.isEmpty())
+                    ) {
+                        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = colorInt
+                            style = Paint.Style.STROKE
+                            strokeWidth = max(4f, ann.strokeWidth * w)
+                            strokeCap = Paint.Cap.BUTT
                         }
+                        canvas.drawLine(ann.x1 * w, ann.y1 * h, ann.x2 * w, ann.y2 * h, paint)
+                    } else {
+                        if (ann.points.size < 2) return@forEach
+                        val path = Path().apply {
+                            moveTo(ann.points.first().x * w, ann.points.first().y * h)
+                            for (i in 1 until ann.points.size) {
+                                lineTo(ann.points[i].x * w, ann.points[i].y * h)
+                            }
+                        }
+                        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = colorInt
+                            style = Paint.Style.STROKE
+                            strokeWidth = ann.strokeWidth * w
+                            strokeCap = if (ann.type == AnnotationType.HIGHLIGHT) Paint.Cap.SQUARE else Paint.Cap.ROUND
+                            strokeJoin = Paint.Join.ROUND
+                        }
+                        canvas.drawPath(path, paint)
                     }
-                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = colorInt
-                        style = Paint.Style.STROKE
-                        strokeWidth = ann.strokeWidth * w
-                        strokeCap = if (ann.type == AnnotationType.HIGHLIGHT) Paint.Cap.SQUARE else Paint.Cap.ROUND
-                        strokeJoin = Paint.Join.ROUND
-                    }
-                    canvas.drawPath(path, paint)
                 }
                 AnnotationType.UNDERLINE, AnnotationType.STRIKETHROUGH, AnnotationType.LINE -> {
                     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -797,10 +809,11 @@ object PdfEngine {
                     )
                 }
                 AnnotationType.TEXT_BOX -> {
+                    val customTf = com.example.fonts.CustomFontManager.loadAndroidTypeface(ann.fontPath)
                     val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = colorInt
                         textSize = (ann.fontSizeRatio * w).coerceAtLeast(10f)
-                        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                        typeface = customTf ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                     }
                     canvas.drawText(ann.text, ann.x1 * w, ann.y1 * h, tp)
                 }
@@ -808,31 +821,48 @@ object PdfEngine {
                     val cx = ann.x1 * w
                     val cy = ann.y1 * h
                     val r = (ann.commentSizeRatio * w / 2f).coerceAtLeast(8f)
-                    // Soft colored halo
-                    canvas.drawCircle(cx, cy, r * 1.2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.argb(55, Color.red(rawColor), Color.green(rawColor), Color.blue(rawColor))
-                    })
-                    // Vibrant badge fill
-                    canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = rawColor
-                        style = Paint.Style.FILL
-                    })
-                    // Crisp white border
-                    canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.WHITE
-                        style = Paint.Style.STROKE
-                        strokeWidth = max(1.5f, r * 0.14f)
-                    })
-                    // Minimal white chat/note glyph lines inside badge
-                    val lineP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.WHITE
-                        style = Paint.Style.STROKE
-                        strokeWidth = max(1.4f, r * 0.14f)
-                        strokeCap = Paint.Cap.ROUND
+                    if (ann.showCircleBackground) {
+                        canvas.drawCircle(cx, cy, r * 1.2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.argb(55, Color.red(rawColor), Color.green(rawColor), Color.blue(rawColor))
+                        })
+                        canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = rawColor
+                            style = Paint.Style.FILL
+                        })
+                        canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.WHITE
+                            style = Paint.Style.STROKE
+                            strokeWidth = max(1.5f, r * 0.14f)
+                        })
+                        val lineP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.WHITE
+                            style = Paint.Style.STROKE
+                            strokeWidth = max(1.4f, r * 0.14f)
+                            strokeCap = Paint.Cap.ROUND
+                        }
+                        canvas.drawLine(cx - r * 0.4f, cy - r * 0.2f, cx + r * 0.4f, cy - r * 0.2f, lineP)
+                        canvas.drawLine(cx - r * 0.4f, cy + r * 0.18f, cx + r * 0.16f, cy + r * 0.18f, lineP)
+                    } else {
+                        // Bare colored note glyph without circle background
+                        val notePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = rawColor
+                            style = Paint.Style.FILL
+                        }
+                        canvas.drawRoundRect(
+                            RectF(cx - r * 0.72f, cy - r * 0.62f, cx + r * 0.72f, cy + r * 0.56f),
+                            r * 0.25f, r * 0.25f, notePaint
+                        )
+                        val lineP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.WHITE
+                            style = Paint.Style.STROKE
+                            strokeWidth = max(1.3f, r * 0.14f)
+                            strokeCap = Paint.Cap.ROUND
+                        }
+                        canvas.drawLine(cx - r * 0.36f, cy - r * 0.16f, cx + r * 0.36f, cy - r * 0.16f, lineP)
+                        canvas.drawLine(cx - r * 0.36f, cy + r * 0.18f, cx + r * 0.14f, cy + r * 0.18f, lineP)
                     }
-                    canvas.drawLine(cx - r * 0.4f, cy - r * 0.2f, cx + r * 0.4f, cy - r * 0.2f, lineP)
-                    canvas.drawLine(cx - r * 0.4f, cy + r * 0.18f, cx + r * 0.16f, cy + r * 0.18f, lineP)
                     if (ann.text.isNotBlank()) {
+                        val commentTf = com.example.fonts.CustomFontManager.loadAndroidTypeface(ann.fontPath)
                         canvas.drawText(
                             ann.text.take(32),
                             cx + r + 5f,
@@ -840,7 +870,7 @@ object PdfEngine {
                             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                                 color = Color.parseColor("#2A231C")
                                 textSize = max(8f, w * 0.015f)
-                                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                                typeface = commentTf ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                             }
                         )
                     }
@@ -848,7 +878,7 @@ object PdfEngine {
                 AnnotationType.STAMP -> {
                     val sx = ann.x1 * w
                     val sy = ann.y1 * h
-                    val isSymbol = ann.text == "✓" || ann.text == "✕"
+                    val isSymbol = ann.text == "✓" || ann.text == "✘" || ann.text == "✕"
                     val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = rawColor
                         textSize = if (isSymbol) w * 0.06f else max(11f, w * 0.03f)
@@ -906,45 +936,47 @@ object PdfEngine {
                     val cx = ann.x1 * w
                     val cy = ann.y1 * h
                     val r = (ann.audioSizeRatio * w / 2f).coerceAtLeast(10f)
-                    // Soft outer ring halo
-                    canvas.drawCircle(cx, cy, r * 1.15f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.argb(60, Color.red(rawColor), Color.green(rawColor), Color.blue(rawColor))
-                    })
-                    // Solid colorful circle
-                    canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = rawColor
-                        style = Paint.Style.FILL
-                    })
-                    // Crisp white border
-                    canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.WHITE
-                        style = Paint.Style.STROKE
-                        strokeWidth = max(1.5f, r * 0.1f)
-                    })
-                    // Minimal microphone vector
+                    val glyphColor = if (ann.showCircleBackground) Color.WHITE else rawColor
+                    if (ann.showCircleBackground) {
+                        canvas.drawCircle(cx, cy, r * 1.15f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.argb(60, Color.red(rawColor), Color.green(rawColor), Color.blue(rawColor))
+                        })
+                        canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = rawColor
+                            style = Paint.Style.FILL
+                        })
+                        canvas.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.WHITE
+                            style = Paint.Style.STROKE
+                            strokeWidth = max(1.5f, r * 0.1f)
+                        })
+                    }
                     val micPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.WHITE
+                        color = glyphColor
                         style = Paint.Style.FILL
                     }
                     val strokeMic = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.WHITE
+                        color = glyphColor
                         style = Paint.Style.STROKE
                         strokeWidth = max(1.2f, r * 0.11f)
                         strokeCap = Paint.Cap.ROUND
                     }
-                    val capW = r * 0.28f
-                    val capH = r * 0.52f
+                    val scale = if (ann.showCircleBackground) 1f else 1.28f
+                    val capW = r * 0.28f * scale
+                    val capH = r * 0.52f * scale
                     canvas.drawRoundRect(
                         RectF(cx - capW, cy - capH * 0.72f, cx + capW, cy + capH * 0.28f),
                         capW, capW, micPaint
                     )
                     canvas.drawArc(
-                        RectF(cx - r * 0.44f, cy - r * 0.3f, cx + r * 0.44f, cy + r * 0.34f),
+                        RectF(cx - r * 0.44f * scale, cy - r * 0.3f * scale, cx + r * 0.44f * scale, cy + r * 0.34f * scale),
                         0f, 180f, false, strokeMic
                     )
-                    canvas.drawLine(cx, cy + r * 0.34f, cx, cy + r * 0.56f, strokeMic)
-                    canvas.drawLine(cx - r * 0.24f, cy + r * 0.56f, cx + r * 0.24f, cy + r * 0.56f, strokeMic)
+                    canvas.drawLine(cx, cy + r * 0.34f * scale, cx, cy + r * 0.56f * scale, strokeMic)
+                    canvas.drawLine(cx - r * 0.24f * scale, cy + r * 0.56f * scale, cx + r * 0.24f * scale, cy + r * 0.56f * scale, strokeMic)
                 }
+                // Interactive attachment badges remain editable inside FolioPDF
+                AnnotationType.ATTACHMENT -> Unit
             }
         }
     }

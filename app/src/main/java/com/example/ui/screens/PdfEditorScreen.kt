@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixOff
 import androidx.compose.material.icons.filled.Bookmark
@@ -54,6 +56,7 @@ import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.FormatUnderlined
 import androidx.compose.material.icons.filled.HideSource
 import androidx.compose.material.icons.filled.Highlight
@@ -99,6 +102,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,6 +124,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -128,13 +133,17 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.example.attachments.AttachmentHelper
 import com.example.data.local.PdfDocumentEntity
 import com.example.data.local.SavedSignatureEntity
+import com.example.fonts.CustomFontManager
 import com.example.model.AnnotationType
 import com.example.model.ArrowStyle
+import com.example.model.AttachmentKind
 import com.example.model.AvailableStamps
 import com.example.model.CommentIconStyle
 import com.example.model.EditorTool
+import com.example.model.HighlightStyle
 import com.example.model.NormalizedPoint
 import com.example.model.PdfAnnotation
 import com.example.model.ReadingTheme
@@ -142,14 +151,20 @@ import com.example.model.VoiceBadgeColors
 import com.example.model.toArgbLong
 import com.example.pdf.AnnotationSerializer
 import com.example.pdf.PdfEngine
+import com.example.pdf.WordBoxDetector
+import com.example.ui.components.AddAttachmentDialog
 import com.example.ui.components.AddCommentDialog
 import com.example.ui.components.AddVoiceNoteDialog
 import com.example.ui.components.ArrowStylePickerRow
+import com.example.ui.components.AttachmentKindPickerRow
+import com.example.ui.components.AttachmentOverlayLayer
 import com.example.ui.components.AudioNoteOverlayLayer
 import com.example.ui.components.BadgeTransformBar
 import com.example.ui.components.CommentOverlayLayer
 import com.example.ui.components.CommentViewerDialog
 import com.example.ui.components.CompactAddTextDialog
+import com.example.ui.components.FontManagerDialog
+import com.example.ui.components.HighlightStylePickerRow
 import com.example.ui.components.SignaturePadDialog
 import com.example.ui.components.VoicePlayerDialog
 import com.example.ui.components.drawAnnotationPreview
@@ -161,6 +176,7 @@ import com.example.ui.theme.CobaltTertiary
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EditorSwatches
 import com.example.ui.theme.SepiaPaper
+import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
 import kotlin.math.abs
@@ -177,10 +193,18 @@ fun PdfEditorScreen(
     defaultCommentIcon: CommentIconStyle,
     defaultCommentColorArgb: Long,
     defaultCommentSizeRatio: Float,
+    defaultCommentShowCircle: Boolean = true,
+    defaultVoiceShowCircle: Boolean = true,
+    defaultTextFontPath: String = "",
+    defaultCommentFontPath: String = "",
     signatures: List<SavedSignatureEntity>,
     onSelectDefaultCommentIcon: (CommentIconStyle) -> Unit,
     onSelectDefaultCommentColor: (Long) -> Unit,
     onSelectDefaultCommentSize: (Float) -> Unit,
+    onSelectDefaultCommentShowCircle: (Boolean) -> Unit = {},
+    onSelectDefaultVoiceShowCircle: (Boolean) -> Unit = {},
+    onSelectDefaultTextFontPath: (String) -> Unit = {},
+    onSelectDefaultCommentFontPath: (String) -> Unit = {},
     onBack: () -> Unit,
     onSaveDraftAnnotations: (Map<Int, List<PdfAnnotation>>) -> Unit,
     onSaveBookmarks: (Set<Int>) -> Unit,
@@ -194,6 +218,8 @@ fun PdfEditorScreen(
     onSaveDrawnSignature: (String, List<List<NormalizedPoint>>, Long) -> Unit,
     onSaveTypedSignature: (String, String, Long) -> Unit,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val pdfFile = remember(doc.filePath) { File(doc.filePath) }
     val haptic = LocalHapticFeedback.current
     val listState = rememberLazyListState()
@@ -228,6 +254,8 @@ fun PdfEditorScreen(
     var selectedColor by remember { mutableStateOf(EditorSwatches[1]) } // Terracotta default
     var selectedOpacity by remember { mutableFloatStateOf(1f) }
     var highlightOpacity by remember { mutableFloatStateOf(0.36f) }
+    var selectedHighlightStyle by remember { mutableStateOf(HighlightStyle.FREEHAND) }
+    var selectedAttachmentKind by remember { mutableStateOf(AttachmentKind.IMAGE) }
     var strokeRatio by remember { mutableFloatStateOf(0.005f) }
     var shapeFilled by remember { mutableStateOf(false) }
     var shapeFillOpacity by remember { mutableFloatStateOf(0.28f) }
@@ -237,17 +265,21 @@ fun PdfEditorScreen(
     var selectedSignature by remember(signatures) { mutableStateOf(signatures.firstOrNull()) }
     var selectedVoiceColorArgb by remember { mutableStateOf(VoiceBadgeColors.first()) }
     var defaultVoiceSizeRatio by remember { mutableFloatStateOf(0.09f) }
+    var customFonts by remember { mutableStateOf(CustomFontManager.listFonts(context)) }
 
     // Active Long-Press Move/Resize Selection (page-aware across continuous scroll)
     var transformingCommentPage by remember { mutableStateOf<Int?>(null) }
     var transformingCommentId by remember { mutableStateOf<String?>(null) }
     var transformingVoicePage by remember { mutableStateOf<Int?>(null) }
     var transformingVoiceId by remember { mutableStateOf<String?>(null) }
+    var transformingAttachmentPage by remember { mutableStateOf<Int?>(null) }
+    var transformingAttachmentId by remember { mutableStateOf<String?>(null) }
     var transformingAnnotationPage by remember { mutableStateOf<Int?>(null) }
     var transformingAnnotationId by remember { mutableStateOf<String?>(null) }
 
     val isAnyTransforming = transformingCommentId != null ||
         transformingVoiceId != null ||
+        transformingAttachmentId != null ||
         transformingAnnotationId != null
 
     fun clearTransformSelection() {
@@ -255,6 +287,8 @@ fun PdfEditorScreen(
         transformingCommentId = null
         transformingVoicePage = null
         transformingVoiceId = null
+        transformingAttachmentPage = null
+        transformingAttachmentId = null
         transformingAnnotationPage = null
         transformingAnnotationId = null
     }
@@ -280,12 +314,14 @@ fun PdfEditorScreen(
     // Dialogs (page-indexed so continuous scroll always edits the exact tapped page)
     var showMenu by remember { mutableStateOf(false) }
     var showSaveDialog by remember { mutableStateOf(false) }
+    var showFontManager by remember { mutableStateOf(false) }
     var showTextDialogAt by remember { mutableStateOf<Pair<Int, NormalizedPoint>?>(null) }
     var showNoteDialogAt by remember { mutableStateOf<Pair<Int, NormalizedPoint>?>(null) }
     var viewingNote by remember { mutableStateOf<Pair<Int, PdfAnnotation>?>(null) }
     var showSigPad by remember { mutableStateOf(false) }
     var addVoiceDialogAt by remember { mutableStateOf<Pair<Int, NormalizedPoint>?>(null) }
     var playingVoiceNote by remember { mutableStateOf<Pair<Int, PdfAnnotation>?>(null) }
+    var addAttachmentDialogAt by remember { mutableStateOf<Pair<Int, NormalizedPoint>?>(null) }
 
     val textMeasurer = rememberTextMeasurer()
 
@@ -521,7 +557,7 @@ fun PdfEditorScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    EditorTool.entries.forEach { tool ->
+                    EditorTool.entries.filter { it != EditorTool.ATTACHMENT }.forEach { tool ->
                         val isSelected = tool == activeTool
                         val tint = when {
                             isSelected && tool == EditorTool.REDACT -> CrimsonError
@@ -562,6 +598,71 @@ fun PdfEditorScreen(
                                     maxLines = 1
                                 )
                             }
+                        }
+                    }
+                    // Font menu button (right before Attach & AI)
+                    Surface(
+                        onClick = {
+                            clearTransformSelection()
+                            showFontManager = true
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.Transparent,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("editor_font_button")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.FontDownload,
+                                contentDescription = "Fonts",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Font",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    // Attachment tool button (right after Font, before AI)
+                    val isAttachSelected = activeTool == EditorTool.ATTACHMENT
+                    val attachTint = if (isAttachSelected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                    Surface(
+                        onClick = {
+                            activeTool = if (isAttachSelected) EditorTool.VIEW else EditorTool.ATTACHMENT
+                            clearTransformSelection()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isAttachSelected) attachTint.copy(alpha = 0.14f) else Color.Transparent,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("editor_tool_attachment")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AttachFile,
+                                contentDescription = "Attach",
+                                tint = attachTint,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Attach",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = attachTint,
+                                maxLines = 1
+                            )
                         }
                     }
                     Spacer(Modifier.width(4.dp))
@@ -767,6 +868,8 @@ fun PdfEditorScreen(
                                             activeTool,
                                             pageIdx,
                                             selectedColor,
+                                            selectedOpacity,
+                                            highlightOpacity,
                                             strokeRatio,
                                             selectedStamp,
                                             selectedSignature,
@@ -794,6 +897,71 @@ fun PdfEditorScreen(
                                                         }
                                                     }
                                                 )
+                                                EditorTool.HIGHLIGHT, EditorTool.UNDERLINE, EditorTool.STRIKETHROUGH -> detectTapGestures(
+                                                    onLongPress = { offset ->
+                                                        val sz = pageSizesPx[pageIdx] ?: IntSize(1, 1)
+                                                        val pt = offset.toNorm(sz)
+                                                        val toolSnapshot = activeTool
+                                                        val colorSnapshot = selectedColor.toArgbLong()
+                                                        val hlAlphaSnapshot = highlightOpacity
+                                                        val alphaSnapshot = selectedOpacity
+                                                        val strokeSnapshot = strokeRatio
+                                                        val docKey = "${doc.filePath}_${doc.fileSizeBytes}"
+                                                        scope.launch {
+                                                            val bmpForOcr = pageBitmaps[pageIdx]
+                                                                ?: PdfEngine.renderPageBitmap(pdfFile, pageIdx, targetWidthPx = 1280)
+                                                                    ?.also { pageBitmaps[pageIdx] = it }
+                                                            if (bmpForOcr == null) {
+                                                                Toast.makeText(context, "Page is still loading.", Toast.LENGTH_SHORT).show()
+                                                                return@launch
+                                                            }
+                                                            val word = WordBoxDetector.findWordAt(bmpForOcr, docKey, pageIdx, pt)
+                                                            if (word == null) {
+                                                                Toast.makeText(context, "No word detected here.", Toast.LENGTH_SHORT).show()
+                                                                return@launch
+                                                            }
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            val midY = (word.top + word.bottom) / 2f
+                                                            val ann = when (toolSnapshot) {
+                                                                EditorTool.HIGHLIGHT -> PdfAnnotation(
+                                                                    id = UUID.randomUUID().toString(),
+                                                                    type = AnnotationType.HIGHLIGHT,
+                                                                    colorArgb = colorSnapshot,
+                                                                    alpha = hlAlphaSnapshot,
+                                                                    strokeWidth = (word.bottom - word.top).coerceIn(0.014f, 0.065f),
+                                                                    x1 = word.left,
+                                                                    y1 = midY,
+                                                                    x2 = word.right,
+                                                                    y2 = midY,
+                                                                    highlightStyle = HighlightStyle.STRAIGHT.name
+                                                                )
+                                                                EditorTool.UNDERLINE -> PdfAnnotation(
+                                                                    id = UUID.randomUUID().toString(),
+                                                                    type = AnnotationType.UNDERLINE,
+                                                                    colorArgb = colorSnapshot,
+                                                                    alpha = alphaSnapshot,
+                                                                    strokeWidth = strokeSnapshot,
+                                                                    x1 = word.left,
+                                                                    y1 = word.bottom,
+                                                                    x2 = word.right,
+                                                                    y2 = word.bottom
+                                                                )
+                                                                else -> PdfAnnotation(
+                                                                    id = UUID.randomUUID().toString(),
+                                                                    type = AnnotationType.STRIKETHROUGH,
+                                                                    colorArgb = colorSnapshot,
+                                                                    alpha = alphaSnapshot,
+                                                                    strokeWidth = strokeSnapshot,
+                                                                    x1 = word.left,
+                                                                    y1 = midY,
+                                                                    x2 = word.right,
+                                                                    y2 = midY
+                                                                )
+                                                            }
+                                                            commitAnnotation(pageIdx, ann)
+                                                        }
+                                                    }
+                                                )
                                                 EditorTool.TEXT_BOX -> detectTapGestures { offset ->
                                                     val sz = pageSizesPx[pageIdx] ?: IntSize(1, 1)
                                                     showTextDialogAt = pageIdx to offset.toNorm(sz)
@@ -801,6 +969,10 @@ fun PdfEditorScreen(
                                                 EditorTool.STICKY_NOTE -> detectTapGestures { offset ->
                                                     val sz = pageSizesPx[pageIdx] ?: IntSize(1, 1)
                                                     showNoteDialogAt = pageIdx to offset.toNorm(sz)
+                                                }
+                                                EditorTool.ATTACHMENT -> detectTapGestures { offset ->
+                                                    val sz = pageSizesPx[pageIdx] ?: IntSize(1, 1)
+                                                    addAttachmentDialogAt = pageIdx to offset.toNorm(sz)
                                                 }
                                                 EditorTool.STAMP -> detectTapGestures { offset ->
                                                     val sz = pageSizesPx[pageIdx] ?: IntSize(1, 1)
@@ -862,6 +1034,7 @@ fun PdfEditorScreen(
                                             selectedColor,
                                             selectedOpacity,
                                             highlightOpacity,
+                                            selectedHighlightStyle,
                                             strokeRatio,
                                             shapeFilled,
                                             shapeFillOpacity,
@@ -879,12 +1052,16 @@ fun PdfEditorScreen(
                                                 EditorTool.REDACT
                                             )
                                             if (!isDragTool) return@pointerInput
+                                            val isFreehandHl = activeTool == EditorTool.HIGHLIGHT &&
+                                                selectedHighlightStyle == HighlightStyle.FREEHAND
+                                            val isStraightHl = activeTool == EditorTool.HIGHLIGHT &&
+                                                selectedHighlightStyle == HighlightStyle.STRAIGHT
                                             detectDragGestures(
                                                 onDragStart = { offset ->
                                                     val sz = pageSizesPx[pageIdx] ?: IntSize(1, 1)
                                                     val pt = offset.toNorm(sz)
                                                     drawingPageIndex = pageIdx
-                                                    if (activeTool == EditorTool.INK || activeTool == EditorTool.HIGHLIGHT) {
+                                                    if (activeTool == EditorTool.INK || isFreehandHl) {
                                                         livePoints = listOf(pt)
                                                     } else {
                                                         liveStart = pt
@@ -895,10 +1072,13 @@ fun PdfEditorScreen(
                                                     change.consume()
                                                     val sz = pageSizesPx[pageIdx] ?: IntSize(1, 1)
                                                     val pt = change.position.toNorm(sz)
-                                                    if (activeTool == EditorTool.INK || activeTool == EditorTool.HIGHLIGHT) {
+                                                    if (activeTool == EditorTool.INK || isFreehandHl) {
                                                         livePoints = livePoints + pt
                                                     } else {
-                                                        liveEnd = if (activeTool == EditorTool.UNDERLINE || activeTool == EditorTool.STRIKETHROUGH) {
+                                                        liveEnd = if (activeTool == EditorTool.UNDERLINE ||
+                                                            activeTool == EditorTool.STRIKETHROUGH ||
+                                                            isStraightHl
+                                                        ) {
                                                             NormalizedPoint(pt.x, liveStart?.y ?: pt.y)
                                                         } else pt
                                                     }
@@ -918,18 +1098,41 @@ fun PdfEditorScreen(
                                                                 )
                                                             )
                                                         }
-                                                        EditorTool.HIGHLIGHT -> if (livePoints.size > 1) {
-                                                            commitAnnotation(
-                                                                pageIdx,
-                                                                PdfAnnotation(
-                                                                    id = UUID.randomUUID().toString(),
-                                                                    type = AnnotationType.HIGHLIGHT,
-                                                                    colorArgb = selectedColor.toArgbLong(),
-                                                                    strokeWidth = max(strokeRatio * 4f, 0.024f),
-                                                                    alpha = highlightOpacity,
-                                                                    points = livePoints
+                                                        EditorTool.HIGHLIGHT -> {
+                                                            if (isStraightHl) {
+                                                                val s = liveStart
+                                                                val e = liveEnd
+                                                                if (s != null && e != null && abs(e.x - s.x) > 0.004f) {
+                                                                    commitAnnotation(
+                                                                        pageIdx,
+                                                                        PdfAnnotation(
+                                                                            id = UUID.randomUUID().toString(),
+                                                                            type = AnnotationType.HIGHLIGHT,
+                                                                            colorArgb = selectedColor.toArgbLong(),
+                                                                            strokeWidth = max(strokeRatio * 4f, 0.024f),
+                                                                            alpha = highlightOpacity,
+                                                                            x1 = s.x,
+                                                                            y1 = s.y,
+                                                                            x2 = e.x,
+                                                                            y2 = s.y,
+                                                                            highlightStyle = HighlightStyle.STRAIGHT.name
+                                                                        )
+                                                                    )
+                                                                }
+                                                            } else if (livePoints.size > 1) {
+                                                                commitAnnotation(
+                                                                    pageIdx,
+                                                                    PdfAnnotation(
+                                                                        id = UUID.randomUUID().toString(),
+                                                                        type = AnnotationType.HIGHLIGHT,
+                                                                        colorArgb = selectedColor.toArgbLong(),
+                                                                        strokeWidth = max(strokeRatio * 4f, 0.024f),
+                                                                        alpha = highlightOpacity,
+                                                                        points = livePoints,
+                                                                        highlightStyle = HighlightStyle.FREEHAND.name
+                                                                    )
                                                                 )
-                                                            )
+                                                            }
                                                         }
                                                         EditorTool.UNDERLINE, EditorTool.STRIKETHROUGH -> {
                                                             val s = liveStart
@@ -1008,7 +1211,8 @@ fun PdfEditorScreen(
                                                     colorArgb = selectedColor.toArgbLong(),
                                                     strokeWidth = if (previewType == AnnotationType.HIGHLIGHT) max(strokeRatio * 4f, 0.024f) else strokeRatio,
                                                     alpha = if (previewType == AnnotationType.HIGHLIGHT) highlightOpacity else selectedOpacity,
-                                                    points = livePoints
+                                                    points = livePoints,
+                                                    highlightStyle = HighlightStyle.FREEHAND.name
                                                 ),
                                                 textMeasurer
                                             )
@@ -1017,6 +1221,7 @@ fun PdfEditorScreen(
                                         val le = liveEnd
                                         if (ls != null && le != null) {
                                             val t = when (activeTool) {
+                                                EditorTool.HIGHLIGHT -> if (selectedHighlightStyle == HighlightStyle.STRAIGHT) AnnotationType.HIGHLIGHT else null
                                                 EditorTool.UNDERLINE -> AnnotationType.UNDERLINE
                                                 EditorTool.STRIKETHROUGH -> AnnotationType.STRIKETHROUGH
                                                 EditorTool.SHAPE_RECT -> AnnotationType.RECTANGLE
@@ -1026,14 +1231,20 @@ fun PdfEditorScreen(
                                                 else -> null
                                             }
                                             if (t != null) {
+                                                val isHl = t == AnnotationType.HIGHLIGHT
                                                 drawAnnotationPreview(
                                                     PdfAnnotation(
                                                         id = "live_shape",
                                                         type = t,
                                                         colorArgb = if (t == AnnotationType.REDACTION) 0xFF000000L else selectedColor.toArgbLong(),
-                                                        strokeWidth = strokeRatio,
-                                                        alpha = if (t == AnnotationType.REDACTION) 1f else selectedOpacity,
+                                                        strokeWidth = if (isHl) max(strokeRatio * 4f, 0.024f) else strokeRatio,
+                                                        alpha = when {
+                                                            t == AnnotationType.REDACTION -> 1f
+                                                            isHl -> highlightOpacity
+                                                            else -> selectedOpacity
+                                                        },
                                                         x1 = ls.x, y1 = ls.y, x2 = le.x, y2 = le.y,
+                                                        highlightStyle = if (isHl) HighlightStyle.STRAIGHT.name else HighlightStyle.FREEHAND.name,
                                                         isFilled = (t == AnnotationType.RECTANGLE || t == AnnotationType.CIRCLE) && shapeFilled,
                                                         fillOpacity = shapeFillOpacity,
                                                         cornerRadiusRatio = if (t == AnnotationType.RECTANGLE) shapeCornerRadius else 0f,
@@ -1117,17 +1328,49 @@ fun PdfEditorScreen(
                                         }
                                     }
                                 )
+
+                                // Interactive Attachment Badges (Image, Video, Audio, Link — opens in external app!)
+                                val pageAttachments = remember(pageAnnotations) {
+                                    pageAnnotations.filter { it.type == AnnotationType.ATTACHMENT }
+                                }
+                                AttachmentOverlayLayer(
+                                    attachments = pageAttachments,
+                                    pageSizePx = pageSizePx,
+                                    transformingAttachmentId = if (transformingAttachmentPage == pageIdx) transformingAttachmentId else null,
+                                    onStartTransform = { id ->
+                                        undoStack.add(annotationsMap)
+                                        redoStack.clear()
+                                        clearTransformSelection()
+                                        transformingAttachmentPage = pageIdx
+                                        transformingAttachmentId = id
+                                    },
+                                    onOpenAttachment = { att ->
+                                        if (transformingAttachmentId == null) {
+                                            val err = AttachmentHelper.openAttachmentExternally(context, att)
+                                            if (err != null) {
+                                                Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                    onUpdateAttachmentTransform = { id, nx, ny, sz ->
+                                        pageAttachments.find { it.id == id }?.let {
+                                            updateAnnotationSilent(pageIdx, it.copy(x1 = nx, y1 = ny, attachmentSizeRatio = sz))
+                                        }
+                                    }
+                                )
                             }
                         }
                     }
 
-                    // Compact Floating Top Micro-Bar while moving/resizing ANY long-pressed comment, voice, or shape/markup!
+                    // Compact Floating Top Micro-Bar while moving/resizing ANY long-pressed comment, voice, attachment, or shape/markup!
                     val activeTransformTarget = remember(
                         annotationsMap,
                         transformingCommentPage,
                         transformingCommentId,
                         transformingVoicePage,
                         transformingVoiceId,
+                        transformingAttachmentPage,
+                        transformingAttachmentId,
                         transformingAnnotationPage,
                         transformingAnnotationId
                     ) {
@@ -1138,6 +1381,9 @@ fun PdfEditorScreen(
                             transformingVoicePage != null && transformingVoiceId != null ->
                                 annotationsMap[transformingVoicePage]?.find { it.id == transformingVoiceId }
                                     ?.let { transformingVoicePage!! to it }
+                            transformingAttachmentPage != null && transformingAttachmentId != null ->
+                                annotationsMap[transformingAttachmentPage]?.find { it.id == transformingAttachmentId }
+                                    ?.let { transformingAttachmentPage!! to it }
                             transformingAnnotationPage != null && transformingAnnotationId != null ->
                                 annotationsMap[transformingAnnotationPage]?.find { it.id == transformingAnnotationId }
                                     ?.let { transformingAnnotationPage!! to it }
@@ -1148,32 +1394,48 @@ fun PdfEditorScreen(
                     if (activeTransformTarget != null) {
                         val (targetPage, targetAnn) = activeTransformTarget
                         when (targetAnn.type) {
-                            AnnotationType.STICKY_NOTE, AnnotationType.AUDIO_NOTE -> {
-                                val isComment = targetAnn.type == AnnotationType.STICKY_NOTE
-                                val curRatio = if (isComment) targetAnn.commentSizeRatio else targetAnn.audioSizeRatio
-                                val minR = if (isComment) 0.022f else 0.028f
-                                val maxR = if (isComment) 0.18f else 0.28f
+                            AnnotationType.STICKY_NOTE, AnnotationType.AUDIO_NOTE, AnnotationType.ATTACHMENT -> {
+                                val curRatio = when (targetAnn.type) {
+                                    AnnotationType.STICKY_NOTE -> targetAnn.commentSizeRatio
+                                    AnnotationType.AUDIO_NOTE -> targetAnn.audioSizeRatio
+                                    else -> targetAnn.attachmentSizeRatio
+                                }
+                                val minR = when (targetAnn.type) {
+                                    AnnotationType.STICKY_NOTE -> 0.022f
+                                    else -> 0.028f
+                                }
+                                val maxR = when (targetAnn.type) {
+                                    AnnotationType.STICKY_NOTE -> 0.18f
+                                    else -> 0.28f
+                                }
                                 val pct = (((curRatio - minR) / (maxR - minR)) * 100f).roundToInt().coerceIn(0, 100)
                                 BadgeTransformBar(
                                     label = "Move / Resize",
                                     percentText = "$pct%",
                                     onScaleDown = {
                                         val next = (curRatio - 0.012f).coerceIn(minR, maxR)
-                                        updateAnnotationSilent(
-                                            targetPage,
-                                            if (isComment) targetAnn.copy(commentSizeRatio = next)
-                                            else targetAnn.copy(audioSizeRatio = next)
-                                        )
+                                        val updated = when (targetAnn.type) {
+                                            AnnotationType.STICKY_NOTE -> targetAnn.copy(commentSizeRatio = next)
+                                            AnnotationType.AUDIO_NOTE -> targetAnn.copy(audioSizeRatio = next)
+                                            else -> targetAnn.copy(attachmentSizeRatio = next)
+                                        }
+                                        updateAnnotationSilent(targetPage, updated)
                                     },
                                     onScaleUp = {
                                         val next = (curRatio + 0.012f).coerceIn(minR, maxR)
-                                        updateAnnotationSilent(
-                                            targetPage,
-                                            if (isComment) targetAnn.copy(commentSizeRatio = next)
-                                            else targetAnn.copy(audioSizeRatio = next)
-                                        )
+                                        val updated = when (targetAnn.type) {
+                                            AnnotationType.STICKY_NOTE -> targetAnn.copy(commentSizeRatio = next)
+                                            AnnotationType.AUDIO_NOTE -> targetAnn.copy(audioSizeRatio = next)
+                                            else -> targetAnn.copy(attachmentSizeRatio = next)
+                                        }
+                                        updateAnnotationSilent(targetPage, updated)
                                     },
-                                    onDelete = null,
+                                    onDelete = if (targetAnn.type == AnnotationType.ATTACHMENT) {
+                                        {
+                                            deleteAnnotation(targetPage, targetAnn.id)
+                                            clearTransformSelection()
+                                        }
+                                    } else null,
                                     onDone = { clearTransformSelection() },
                                     modifier = Modifier
                                         .align(Alignment.TopCenter)
@@ -1224,6 +1486,8 @@ fun PdfEditorScreen(
                             shapeFillOpacity = shapeFillOpacity,
                             shapeCornerRadius = shapeCornerRadius,
                             selectedArrowStyle = selectedArrowStyle,
+                            selectedHighlightStyle = selectedHighlightStyle,
+                            selectedAttachmentKind = selectedAttachmentKind,
                             selectedStamp = selectedStamp,
                             signatures = signatures,
                             selectedSignature = selectedSignature,
@@ -1237,6 +1501,8 @@ fun PdfEditorScreen(
                             onShapeFillOpacityChange = { shapeFillOpacity = it },
                             onShapeCornerRadiusChange = { shapeCornerRadius = it },
                             onSelectArrowStyle = { selectedArrowStyle = it },
+                            onSelectHighlightStyle = { selectedHighlightStyle = it },
+                            onSelectAttachmentKind = { selectedAttachmentKind = it },
                             onSelectStamp = { selectedStamp = it },
                             onSelectSignature = { selectedSignature = it },
                             onNewSignature = { showSigPad = true }
@@ -1247,15 +1513,18 @@ fun PdfEditorScreen(
         }
     }
 
-    // Compact Stylish Colorful Text Dialog (No "Add Text" title)
+    // Compact Stylish Colorful Text Dialog (No "Add Text" title) + Custom Font Picker
     showTextDialogAt?.let { (pageIdx, pt) ->
         CompactAddTextDialog(
             initialColor = selectedColor,
             initialOpacity = selectedOpacity,
+            availableFonts = customFonts,
+            initialFontPath = defaultTextFontPath,
             onDismiss = { showTextDialogAt = null },
-            onPlace = { textValue, chosenColor, chosenOpacity ->
+            onPlace = { textValue, chosenColor, chosenOpacity, chosenFontPath ->
                 selectedColor = chosenColor
                 selectedOpacity = chosenOpacity
+                onSelectDefaultTextFontPath(chosenFontPath)
                 commitAnnotation(
                     pageIdx,
                     PdfAnnotation(
@@ -1265,7 +1534,8 @@ fun PdfEditorScreen(
                         alpha = chosenOpacity,
                         x1 = pt.x, y1 = pt.y,
                         text = textValue,
-                        fontSizeRatio = 0.032f
+                        fontSizeRatio = 0.032f,
+                        fontPath = chosenFontPath
                     )
                 )
                 showTextDialogAt = null
@@ -1273,18 +1543,23 @@ fun PdfEditorScreen(
         )
     }
 
-    // Add Stylish Comment Dialog (uses persistent default icon, color & size)
+    // Add Stylish Comment Dialog (uses persistent default icon, color, size, shape & font)
     showNoteDialogAt?.let { (pageIdx, pt) ->
         AddCommentDialog(
             pageNumber = pageIdx + 1,
             defaultIcon = defaultCommentIcon,
             defaultColorArgb = defaultCommentColorArgb,
             defaultSizeRatio = defaultCommentSizeRatio,
+            defaultShowCircle = defaultCommentShowCircle,
+            availableFonts = customFonts,
+            defaultFontPath = defaultCommentFontPath,
             onSelectDefaultIcon = onSelectDefaultCommentIcon,
             onSelectDefaultColor = onSelectDefaultCommentColor,
             onSelectDefaultSize = onSelectDefaultCommentSize,
+            onSelectDefaultShowCircle = onSelectDefaultCommentShowCircle,
+            onSelectDefaultFontPath = onSelectDefaultCommentFontPath,
             onDismiss = { showNoteDialogAt = null },
-            onSave = { commentText, chosenIcon, chosenColor, chosenSize ->
+            onSave = { commentText, chosenIcon, chosenColor, chosenSize, chosenShowCircle, chosenFontPath ->
                 val newNote = PdfAnnotation(
                     id = UUID.randomUUID().toString(),
                     type = AnnotationType.STICKY_NOTE,
@@ -1294,6 +1569,8 @@ fun PdfEditorScreen(
                     text = commentText,
                     commentIcon = chosenIcon.name,
                     commentSizeRatio = chosenSize,
+                    showCircleBackground = chosenShowCircle,
+                    fontPath = chosenFontPath,
                     timestamp = System.currentTimeMillis()
                 )
                 commitAnnotation(pageIdx, newNote)
@@ -1310,6 +1587,9 @@ fun PdfEditorScreen(
             onSelectDefaultIcon = onSelectDefaultCommentIcon,
             onSelectDefaultColor = onSelectDefaultCommentColor,
             onSelectDefaultSize = onSelectDefaultCommentSize,
+            onSelectDefaultShowCircle = onSelectDefaultCommentShowCircle,
+            availableFonts = customFonts,
+            onSelectDefaultFontPath = onSelectDefaultCommentFontPath,
             onDismiss = { viewingNote = null },
             onUpdate = { updated ->
                 updateAnnotation(pageIdx, updated)
@@ -1376,10 +1656,12 @@ fun PdfEditorScreen(
         AddVoiceNoteDialog(
             initialColorArgb = selectedVoiceColorArgb,
             initialSizeRatio = defaultVoiceSizeRatio,
+            initialShowCircle = defaultVoiceShowCircle,
             onDismiss = { addVoiceDialogAt = null },
-            onSave = { audio, colorArgb, sizeRatio, label ->
+            onSave = { audio, colorArgb, sizeRatio, showCircle, label ->
                 selectedVoiceColorArgb = colorArgb
                 defaultVoiceSizeRatio = sizeRatio
+                onSelectDefaultVoiceShowCircle(showCircle)
                 val newNote = PdfAnnotation(
                     id = UUID.randomUUID().toString(),
                     type = AnnotationType.AUDIO_NOTE,
@@ -1389,7 +1671,8 @@ fun PdfEditorScreen(
                     text = label,
                     audioPath = audio.filePath,
                     audioDurationMs = audio.durationMs,
-                    audioSizeRatio = sizeRatio
+                    audioSizeRatio = sizeRatio,
+                    showCircleBackground = showCircle
                 )
                 commitAnnotation(pageIdx, newNote)
                 addVoiceDialogAt = null
@@ -1409,6 +1692,43 @@ fun PdfEditorScreen(
             }
         )
     }
+
+    if (showFontManager) {
+        FontManagerDialog(
+            fonts = customFonts,
+            selectedTextFontPath = defaultTextFontPath,
+            selectedCommentFontPath = defaultCommentFontPath,
+            onFontsChanged = { customFonts = it },
+            onSelectTextFont = onSelectDefaultTextFontPath,
+            onSelectCommentFont = onSelectDefaultCommentFontPath,
+            onDismiss = { showFontManager = false }
+        )
+    }
+
+    addAttachmentDialogAt?.let { (pageIdx, pt) ->
+        AddAttachmentDialog(
+            initialKind = selectedAttachmentKind,
+            onDismiss = { addAttachmentDialogAt = null },
+            onPlace = { kind, uriOrPath, mimeType, colorArgb, sizeRatio, showCircle ->
+                selectedAttachmentKind = kind
+                val newAtt = PdfAnnotation(
+                    id = UUID.randomUUID().toString(),
+                    type = AnnotationType.ATTACHMENT,
+                    colorArgb = colorArgb,
+                    x1 = pt.x,
+                    y1 = pt.y,
+                    attachmentKind = kind.name,
+                    attachmentUriOrPath = uriOrPath,
+                    attachmentMimeType = mimeType,
+                    attachmentSizeRatio = sizeRatio,
+                    showCircleBackground = showCircle,
+                    timestamp = System.currentTimeMillis()
+                )
+                commitAnnotation(pageIdx, newAtt)
+                addAttachmentDialogAt = null
+            }
+        )
+    }
 }
 
 @Composable
@@ -1421,6 +1741,8 @@ private fun ToolOptionsStrip(
     shapeFillOpacity: Float,
     shapeCornerRadius: Float,
     selectedArrowStyle: ArrowStyle,
+    selectedHighlightStyle: HighlightStyle,
+    selectedAttachmentKind: AttachmentKind,
     selectedStamp: Pair<String, Long>,
     signatures: List<SavedSignatureEntity>,
     selectedSignature: SavedSignatureEntity?,
@@ -1431,6 +1753,8 @@ private fun ToolOptionsStrip(
     onShapeFillOpacityChange: (Float) -> Unit,
     onShapeCornerRadiusChange: (Float) -> Unit,
     onSelectArrowStyle: (ArrowStyle) -> Unit,
+    onSelectHighlightStyle: (HighlightStyle) -> Unit,
+    onSelectAttachmentKind: (AttachmentKind) -> Unit,
     onSelectStamp: (Pair<String, Long>) -> Unit,
     onSelectSignature: (SavedSignatureEntity) -> Unit,
     onNewSignature: () -> Unit
@@ -1444,6 +1768,13 @@ private fun ToolOptionsStrip(
         modifier = Modifier.fillMaxWidth()
     ) {
         when (activeTool) {
+            EditorTool.ATTACHMENT -> {
+                AttachmentKindPickerRow(
+                    selectedKind = selectedAttachmentKind,
+                    onSelectKind = onSelectAttachmentKind,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
             EditorTool.STAMP -> {
                 Row(
                     modifier = Modifier
@@ -1663,6 +1994,7 @@ private fun ToolOptionsStrip(
             else -> {
                 val showThickness = activeTool != EditorTool.TEXT_BOX
                 val showArrowPicker = activeTool == EditorTool.SHAPE_ARROW
+                val showHighlightPicker = activeTool == EditorTool.HIGHLIGHT
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1674,6 +2006,13 @@ private fun ToolOptionsStrip(
                             selectedStyle = selectedArrowStyle,
                             accentColor = selectedColor.copy(alpha = 1f),
                             onSelectStyle = onSelectArrowStyle
+                        )
+                    }
+                    if (showHighlightPicker) {
+                        HighlightStylePickerRow(
+                            selectedStyle = selectedHighlightStyle,
+                            accentColor = selectedColor.copy(alpha = 1f),
+                            onSelectStyle = onSelectHighlightStyle
                         )
                     }
                     Row(
@@ -1792,6 +2131,7 @@ private fun toolIcon(tool: EditorTool): ImageVector = when (tool) {
     EditorTool.STAMP -> Icons.Filled.Verified
     EditorTool.SIGNATURE -> Icons.Filled.Draw
     EditorTool.VOICE -> Icons.Filled.Mic
+    EditorTool.ATTACHMENT -> Icons.Filled.AttachFile
     EditorTool.REDACT -> Icons.Filled.HideSource
     EditorTool.ERASER -> Icons.Filled.AutoFixOff
 }
