@@ -328,13 +328,14 @@ fun AddVoiceNoteDialog(
         if (granted) {
             val started = recorder.startRecording()
             if (started != null) {
+                pendingAudio = null
                 isRecording = true
                 errorMsg = null
             } else {
                 errorMsg = "Could not start recording."
             }
         } else {
-            errorMsg = "Microphone permission required."
+            errorMsg = "Mic permission required."
         }
     }
 
@@ -355,18 +356,51 @@ fun AddVoiceNoteDialog(
         }
     }
 
+    fun toggleRecording() {
+        if (isRecording) {
+            val result = recorder.stopRecording()
+            isRecording = false
+            if (result != null) {
+                pendingAudio = result
+                label = "Voice Note"
+                errorMsg = null
+            } else {
+                errorMsg = "Recording too short."
+            }
+        } else {
+            val hasPerm = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPerm) {
+                val started = recorder.startRecording()
+                if (started != null) {
+                    pendingAudio = null
+                    isRecording = true
+                    errorMsg = null
+                } else {
+                    errorMsg = "Could not start recording."
+                }
+            } else {
+                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+
     val pulseTransition = rememberInfiniteTransition(label = "mic_pulse")
     val pulseScale by pulseTransition.animateFloat(
         initialValue = 1f,
-        targetValue = 1.14f,
-        animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse),
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(tween(550), RepeatMode.Reverse),
         label = "pulse"
     )
 
     val selectedOpacity = extractColorAlpha(selectedColorArgb)
     val selectedColor = Color(selectedColorArgb.toInt())
     val solidAccent = selectedColor.copy(alpha = 1f)
-    val accentLight = remember(solidAccent) { lightenVoice(solidAccent, 0.18f) }
+    val accentLight = remember(solidAccent) { lightenVoice(solidAccent, 0.2f) }
+    val sizePct = (((sizeRatio - 0.06f) / (0.28f - 0.06f)) * 100f).roundToInt().coerceIn(0, 100)
+    val currentRgb = stripColorAlpha(selectedColorArgb)
+    val currentAlpha = extractColorAlpha(selectedColorArgb)
 
     Dialog(
         onDismissRequest = {
@@ -375,242 +409,174 @@ fun AddVoiceNoteDialog(
         },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp),
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            shadowElevation = 14.dp
+                .padding(horizontal = 16.dp)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // Compact gradient header
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Brush.linearGradient(listOf(accentLight, solidAccent)))
-                        .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ColorfulVoiceBadge(
-                        color = selectedColor,
-                        sizePx = with(LocalDensity.current) { 32.dp.toPx() }
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "Add Voice",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = {
-                        if (isRecording) recorder.cancelRecording()
-                        onDismiss()
-                    }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
-                    }
-                }
-
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, end = 10.dp),
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 4.dp,
+                shadowElevation = 14.dp
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Compact segmented mode toggle
+                    // Row 1: Segmented Pill Switch (Record starts/stops directly when in Record mode!)
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(999.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                .padding(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            listOf(
-                                Triple(0, "Record", Icons.Filled.Mic),
-                                Triple(1, "Storage", Icons.Filled.FolderOpen)
-                            ).forEach { (idx, title, icon) ->
-                                val isSel = tab == idx
-                                Surface(
-                                    onClick = { if (!isRecording) tab = idx },
-                                    shape = RoundedCornerShape(9.dp),
-                                    color = if (isSel) MaterialTheme.colorScheme.surface else Color.Transparent,
-                                    tonalElevation = if (isSel) 2.dp else 0.dp,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center,
-                                        modifier = Modifier.padding(horizontal = 8.dp)
-                                    ) {
-                                        Icon(
-                                            icon,
-                                            contentDescription = null,
-                                            tint = if (isSel) solidAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = title,
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
-                                            ),
-                                            color = if (isSel) solidAccent else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                            val isRecordTab = tab == 0
+                            val recordActiveColor = if (isRecording) CrimsonError else solidAccent
+                            Surface(
+                                onClick = {
+                                    if (tab != 0) {
+                                        tab = 0
+                                    } else {
+                                        toggleRecording()
                                     }
-                                }
-                            }
-                        }
-                    }
-
-                    // Compact horizontal recorder / file picker strip
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (tab == 0) {
-                            Row(
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                color = when {
+                                    isRecording -> CrimsonError.copy(alpha = 0.14f)
+                                    isRecordTab -> MaterialTheme.colorScheme.surface
+                                    else -> Color.Transparent
+                                },
+                                border = if (isRecordTab) {
+                                    androidx.compose.foundation.BorderStroke(1.5.dp, recordActiveColor.copy(alpha = 0.75f))
+                                } else null,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .testTag("voice_record_switch")
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .size(48.dp)
-                                        .scale(if (isRecording) pulseScale else 1f)
-                                        .clip(CircleShape)
-                                        .background(if (isRecording) CrimsonError else solidAccent)
-                                        .clickable {
-                                            if (isRecording) {
-                                                val result = recorder.stopRecording()
-                                                isRecording = false
-                                                if (result != null) {
-                                                    pendingAudio = result
-                                                    errorMsg = null
-                                                } else {
-                                                    errorMsg = "Recording too short or failed."
-                                                }
-                                            } else {
-                                                val hasPerm = ContextCompat.checkSelfPermission(
-                                                    context, Manifest.permission.RECORD_AUDIO
-                                                ) == PackageManager.PERMISSION_GRANTED
-                                                if (hasPerm) {
-                                                    val started = recorder.startRecording()
-                                                    if (started != null) {
-                                                        pendingAudio = null
-                                                        isRecording = true
-                                                        errorMsg = null
-                                                    } else {
-                                                        errorMsg = "Could not start recording."
-                                                    }
-                                                } else {
-                                                    micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                                }
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 10.dp)
                                 ) {
                                     Icon(
                                         imageVector = if (isRecording) Icons.Filled.Stop else Icons.Filled.Mic,
-                                        contentDescription = if (isRecording) "Stop recording" else "Start recording",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(24.dp)
+                                        contentDescription = if (isRecording) "Stop recording" else "Record audio",
+                                        tint = if (isRecordTab || isRecording) recordActiveColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .scale(if (isRecording) pulseScale else 1f)
                                     )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
+                                    Spacer(Modifier.width(6.dp))
                                     Text(
                                         text = when {
-                                            isRecording -> "Recording… ${formatDurationMs(recordElapsedMs)}"
-                                            pendingAudio != null -> "Recorded ${formatDurationMs(pendingAudio!!.durationMs)}"
-                                            else -> "Tap mic to record"
+                                            isRecording -> formatDurationMs(recordElapsedMs)
+                                            isRecordTab && pendingAudio != null -> "Record"
+                                            else -> "Record"
                                         },
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (isRecording) CrimsonError else MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = if (isRecording) "Tap button to stop" else if (pendingAudio != null) "Ready to place" else "Live voice note",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                if (pendingAudio != null && !isRecording) {
-                                    Icon(
-                                        Icons.Filled.CheckCircle,
-                                        contentDescription = null,
-                                        tint = EmeraldSuccess,
-                                        modifier = Modifier.size(20.dp)
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = if (isRecordTab) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (isRecordTab || isRecording) recordActiveColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
                                     )
                                 }
                             }
-                        } else {
-                            Row(
+
+                            val isStorageTab = tab == 1
+                            Surface(
+                                onClick = {
+                                    if (!isRecording) {
+                                        tab = 1
+                                        pickAudioLauncher.launch(arrayOf("audio/*"))
+                                    }
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isStorageTab) MaterialTheme.colorScheme.surface else Color.Transparent,
+                                border = if (isStorageTab) {
+                                    androidx.compose.foundation.BorderStroke(1.5.dp, solidAccent.copy(alpha = 0.75f))
+                                } else null,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .testTag("voice_storage_switch")
                             ) {
-                                OutlinedButton(
-                                    onClick = { pickAudioLauncher.launch(arrayOf("audio/*")) },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                    shape = RoundedCornerShape(10.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 10.dp)
                                 ) {
-                                    Icon(Icons.Filled.AudioFile, null, Modifier.size(16.dp), tint = solidAccent)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Browse", color = solidAccent)
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    val audio = pendingAudio
-                                    Text(
-                                        text = audio?.label ?: "No file chosen",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                    Icon(
+                                        imageVector = Icons.Filled.FolderOpen,
+                                        contentDescription = "Choose audio from storage",
+                                        tint = if (isStorageTab) solidAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(19.dp)
                                     )
+                                    Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = if (audio != null) formatDurationMs(audio.durationMs) else "Pick audio from phone",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = "Storage",
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = if (isStorageTab) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (isStorageTab) solidAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
                                     )
                                 }
                             }
                         }
                     }
 
-                    errorMsg?.let {
-                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    // Row 2: Centered circular color swatch picker
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        VoiceBadgeColors.forEach { argb ->
+                            val c = Color(argb.toInt())
+                            val isSel = stripColorAlpha(argb) == currentRgb
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(c)
+                                    .border(
+                                        width = if (isSel) 2.5.dp else 1.dp,
+                                        color = if (isSel) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.7f),
+                                        shape = CircleShape
+                                    )
+                                    .clickable {
+                                        selectedColorArgb = withColorAlpha(argb, currentAlpha)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSel) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = "Selected voice color",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
 
-                    OutlinedTextField(
-                        value = label,
-                        onValueChange = { label = it },
-                        placeholder = { Text("Label") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = solidAccent,
-                            cursorColor = solidAccent
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    VoiceColorPickerRow(
-                        selectedColorArgb = selectedColorArgb,
-                        onSelectColor = { selectedColorArgb = it }
-                    )
-
-                    // Compact side-by-side Opacity & Size sliders with tiny live badge preview
+                    // Row 3: Opacity | Divider | Size + Live colorful mic badge preview
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -621,10 +587,13 @@ fun AddVoiceNoteDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Opacity", style = MaterialTheme.typography.labelSmall)
                                 Text(
-                                    "${(selectedOpacity * 100f).roundToInt()}%",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    text = "Opacity",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                                Text(
+                                    text = "${(selectedOpacity * 100f).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = solidAccent
                                 )
                             }
@@ -634,22 +603,35 @@ fun AddVoiceNoteDialog(
                                     selectedColorArgb = withColorAlpha(selectedColorArgb, alpha)
                                 },
                                 valueRange = 0.15f..1f,
-                                colors = SliderDefaults.colors(thumbColor = solidAccent, activeTrackColor = solidAccent),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = solidAccent,
+                                    activeTrackColor = solidAccent
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("add_voice_opacity_slider")
                             )
                         }
+
+                        Box(
+                            modifier = Modifier
+                                .width(1.5.dp)
+                                .height(34.dp)
+                                .background(solidAccent.copy(alpha = 0.6f))
+                        )
+
                         Column(modifier = Modifier.weight(1f)) {
-                            val pct = (((sizeRatio - 0.06f) / (0.28f - 0.06f)) * 100f).roundToInt()
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Size", style = MaterialTheme.typography.labelSmall)
                                 Text(
-                                    "$pct%",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    text = "Size",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                                Text(
+                                    text = "$sizePct%",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = solidAccent
                                 )
                             }
@@ -657,33 +639,78 @@ fun AddVoiceNoteDialog(
                                 value = sizeRatio,
                                 onValueChange = { sizeRatio = it },
                                 valueRange = 0.06f..0.28f,
-                                colors = SliderDefaults.colors(thumbColor = solidAccent, activeTrackColor = solidAccent),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = solidAccent,
+                                    activeTrackColor = solidAccent
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("add_voice_size_slider")
                             )
                         }
-                        val previewDp = (22f + ((sizeRatio - 0.06f) / (0.28f - 0.06f)) * 18f).dp
-                        Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+
+                        val previewDp = (28f + ((sizeRatio - 0.06f) / (0.28f - 0.06f)) * 22f).dp
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .scale(if (isRecording) pulseScale else 1f)
+                                .clickable { if (tab == 0) toggleRecording() },
+                            contentAlignment = Alignment.Center
+                        ) {
                             ColorfulVoiceBadge(
-                                color = selectedColor,
-                                sizePx = with(LocalDensity.current) { previewDp.toPx() }
+                                color = if (isRecording) CrimsonError else selectedColor,
+                                sizePx = with(LocalDensity.current) { previewDp.toPx() },
+                                isTransforming = isRecording
                             )
                         }
                     }
 
+                    // Row 4: Discreet audio/error status on left + Cancel & Place buttons on right
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        TextButton(onClick = {
-                            if (isRecording) recorder.cancelRecording()
-                            onDismiss()
-                        }) {
-                            Text("Cancel")
+                        Box(modifier = Modifier.weight(1f)) {
+                            val err = errorMsg
+                            val ready = pendingAudio
+                            when {
+                                err != null -> Text(
+                                    text = err,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                ready != null && !isRecording -> Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.CheckCircle,
+                                        contentDescription = null,
+                                        tint = EmeraldSuccess,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = if (tab == 1) ready.label else formatDurationMs(ready.durationMs),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
-                        Spacer(Modifier.width(6.dp))
+                        TextButton(
+                            onClick = {
+                                if (isRecording) recorder.cancelRecording()
+                                onDismiss()
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text("Cancel", color = solidAccent)
+                        }
                         Button(
                             onClick = {
                                 val audio = pendingAudio ?: return@Button
@@ -695,10 +722,41 @@ fun AddVoiceNoteDialog(
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                             modifier = Modifier.testTag("save_voice_button")
                         ) {
+                            Icon(
+                                imageVector = Icons.Filled.Mic,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
                             Text("Place")
                         }
                     }
                 }
+            }
+
+            // Floating circular close (X) badge overlapping top-right corner
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .minimumInteractiveComponentSize()
+                    .size(34.dp)
+                    .shadow(6.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(accentLight, solidAccent)))
+                    .border(2.dp, Color.White, CircleShape)
+                    .clickable {
+                        if (isRecording) recorder.cancelRecording()
+                        onDismiss()
+                    }
+                    .testTag("close_voice_dialog_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Close voice dialog",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }
