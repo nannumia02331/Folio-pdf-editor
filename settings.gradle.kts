@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "FolioPDF"
+rootProject.name = "TalGol PDF"
 
 include(":app")

@@ -1,5 +1,13 @@
 package com.example.ui.components
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.webkit.WebView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,6 +17,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,16 +47,18 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Help
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Notes
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StickyNote2
 import androidx.compose.material.icons.filled.Tune
@@ -74,22 +85,29 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -97,6 +115,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.fonts.CustomFontManager
@@ -107,11 +126,16 @@ import com.example.model.PdfAnnotation
 import com.example.model.extractColorAlpha
 import com.example.model.stripColorAlpha
 import com.example.model.withColorAlpha
-import androidx.compose.ui.text.font.FontFamily
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 fun CommentIconStyle.toVector(): ImageVector = when (this) {
@@ -135,6 +159,72 @@ private fun lighten(color: Color, amount: Float = 0.2f): Color = Color(
     blue = (color.blue + amount).coerceAtMost(1f),
     alpha = color.alpha
 )
+
+private val htmlTagRegex = Regex(
+    """<(html|body|div|p|h[1-6]|b|i|u|s|em|strong|span|table|tr|td|th|thead|tbody|ul|ol|li|br|hr|style|a\s|font|center|img|pre|code|blockquote|section|article|header|footer|mark|small|sub|sup)\b[^>]*>""",
+    RegexOption.IGNORE_CASE
+)
+
+internal fun isHtmlNoteContent(text: String): Boolean = htmlTagRegex.containsMatchIn(text)
+
+private fun wrapHtmlDocument(rawHtml: String, isDark: Boolean): String {
+    val bg = if (isDark) "#141821" else "#FFFFFF"
+    val fg = if (isDark) "#ECEFF4" else "#1D2430"
+    val border = if (isDark) "#2E3545" else "#D8DEE9"
+    return """
+        <!DOCTYPE html>
+        <html>
+        <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;" />
+        <style>
+          body {
+            background: $bg;
+            color: $fg;
+            font-family: sans-serif;
+            font-size: 15px;
+            line-height: 1.5;
+            margin: 10px 12px;
+            word-wrap: break-word;
+          }
+          img { max-width: 100%; height: auto; border-radius: 8px; }
+          table { border-collapse: collapse; width: 100%; margin: 6px 0; }
+          th, td { border: 1px solid $border; padding: 6px 8px; text-align: left; }
+          pre, code { background: ${if (isDark) "#1E2430" else "#F2F4F8"}; padding: 2px 5px; border-radius: 4px; }
+          a { color: #3B82F6; }
+        </style>
+        </head>
+        <body>$rawHtml</body>
+        </html>
+    """.trimIndent()
+}
+
+private suspend fun copyNoteImageToInternal(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+    runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, bounds)
+        }
+        val maxDim = 1600
+        var sample = 1
+        while (max(bounds.outWidth / sample, bounds.outHeight / sample) > maxDim) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bmp = context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, opts)
+        } ?: return@withContext null
+
+        val outDir = File(context.filesDir, "note_images").apply { mkdirs() }
+        val outFile = File(outDir, "note_${UUID.randomUUID()}.jpg")
+        FileOutputStream(outFile).use { fos ->
+            bmp.compress(Bitmap.CompressFormat.JPEG, 85, fos)
+        }
+        bmp.recycle()
+        outFile.absolutePath
+    }.getOrNull()
+}
 
 private fun formatCommentTimestamp(timestamp: Long): String =
     runCatching {
@@ -549,8 +639,17 @@ fun AddCommentDialog(
     onSelectDefaultColor: (Long) -> Unit,
     onSelectDefaultSize: (Float) -> Unit,
     onDismiss: () -> Unit,
-    onSave: (text: String, icon: CommentIconStyle, colorArgb: Long, sizeRatio: Float, showCircle: Boolean, fontPath: String) -> Unit,
+    onSave: (
+        text: String,
+        icon: CommentIconStyle,
+        colorArgb: Long,
+        sizeRatio: Float,
+        showCircle: Boolean,
+        fontPath: String,
+        noteImagePath: String
+    ) -> Unit,
     initialText: String = "",
+    initialNoteImagePath: String = "",
     confirmLabel: String = "Pin",
     defaultShowCircle: Boolean = true,
     onSelectDefaultShowCircle: (Boolean) -> Unit = {},
@@ -558,7 +657,14 @@ fun AddCommentDialog(
     defaultFontPath: String = "",
     onSelectDefaultFontPath: (String) -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var isImageMode by remember(initialNoteImagePath) { mutableStateOf(initialNoteImagePath.isNotBlank()) }
     var text by remember(initialText) { mutableStateOf(initialText) }
+    var noteImagePath by remember(initialNoteImagePath) { mutableStateOf(initialNoteImagePath) }
+    var isPickingImage by remember { mutableStateOf(false) }
+
     var chosenIcon by remember(defaultIcon) { mutableStateOf(defaultIcon) }
     var chosenColorArgb by remember(defaultColorArgb) { mutableLongStateOf(defaultColorArgb) }
     var chosenSizeRatio by remember(defaultSizeRatio) {
@@ -568,88 +674,299 @@ fun AddCommentDialog(
     var chosenFontPath by remember(defaultFontPath) { mutableStateOf(defaultFontPath) }
     var showTuneOptions by remember { mutableStateOf(false) }
 
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(noteImagePath) {
+        previewBitmap = if (noteImagePath.isNotBlank()) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val file = File(noteImagePath)
+                    if (!file.exists()) return@withContext null
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(file.absolutePath, bounds)
+                    var sample = 1
+                    while (max(bounds.outWidth / sample, bounds.outHeight / sample) > 480) sample *= 2
+                    BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+                }.getOrNull()
+            }
+        } else null
+    }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isPickingImage = true
+                val savedPath = copyNoteImageToInternal(context, uri)
+                isPickingImage = false
+                if (!savedPath.isNullOrBlank()) {
+                    noteImagePath = savedPath
+                    isImageMode = true
+                }
+            }
+        }
+    }
+
     val chosenOpacity = extractColorAlpha(chosenColorArgb)
     val chosenFontFamily = remember(chosenFontPath) { CustomFontManager.loadComposeFontFamily(chosenFontPath) }
     val accent = Color(chosenColorArgb.toInt())
     val solidAccent = accent.copy(alpha = 1f)
-    val accentLight = remember(solidAccent) { lighten(solidAccent, 0.2f) }
+    val accentLight = remember(solidAccent) { lighten(solidAccent, 0.24f) }
     val currentRgb = stripColorAlpha(chosenColorArgb)
     val currentAlpha = extractColorAlpha(chosenColorArgb)
+    val canSave = if (isImageMode) noteImagePath.isNotBlank() && !isPickingImage else text.isNotBlank()
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 16.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                width = 1.6.dp,
+                brush = Brush.linearGradient(listOf(solidAccent.copy(alpha = 0.72f), accentLight.copy(alpha = 0.48f)))
+            ),
+            tonalElevation = 6.dp,
+            shadowElevation = 16.dp
         ) {
-            // Main ultra-compact rounded card
-            Surface(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp, end = 10.dp),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 4.dp,
-                shadowElevation = 14.dp
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(solidAccent.copy(alpha = 0.11f), MaterialTheme.colorScheme.surface, accentLight.copy(alpha = 0.05f))
+                        )
+                    )
             ) {
+                // Colorful gradient top accent bar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .background(Brush.horizontalGradient(listOf(solidAccent, accentLight, solidAccent.copy(alpha = 0.7f))))
+                )
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Row 1: Compact comment input + bare ✘ close
+                    // Row 1: Compact Text | Image segmented switch + bare ✘ close
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    onClick = { isImageMode = false },
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (!isImageMode) solidAccent else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp)
+                                        .testTag("note_mode_text_switch")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Notes,
+                                            contentDescription = null,
+                                            tint = if (!isImageMode) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = "Text",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = if (!isImageMode) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = {
+                                        isImageMode = true
+                                        if (noteImagePath.isBlank()) {
+                                            imagePickerLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isImageMode) solidAccent else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp)
+                                        .testTag("note_mode_image_switch")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Image,
+                                            contentDescription = null,
+                                            tint = if (isImageMode) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = "Image",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = if (isImageMode) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        CloseCrossButton(
+                            onClick = onDismiss,
+                            tint = solidAccent,
+                            contentDescription = "Close note dialog",
+                            modifier = Modifier.testTag("close_comment_dialog_button")
+                        )
+                    }
+
+                    // Row 2: Text/HTML input OR Image picker preview
+                    if (!isImageMode) {
                         OutlinedTextField(
                             value = text,
                             onValueChange = { text = it },
                             placeholder = {
                                 Text(
-                                    text = "Write comment...",
+                                    text = "Write note...",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                                 )
                             },
                             minLines = 1,
                             maxLines = 3,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
                                 fontFamily = chosenFontFamily ?: FontFamily.Default
                             ),
                             shape = RoundedCornerShape(12.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = solidAccent,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                unfocusedBorderColor = solidAccent.copy(alpha = 0.35f),
                                 cursorColor = solidAccent
                             ),
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .testTag("add_comment_input")
                         )
-                        CloseCrossButton(
-                            onClick = onDismiss,
-                            tint = solidAccent,
-                            contentDescription = "Close comment dialog",
-                            modifier = Modifier.testTag("close_comment_dialog_button")
-                        )
+                    } else {
+                        Surface(
+                            onClick = {
+                                imagePickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = solidAccent.copy(alpha = 0.08f),
+                            border = BorderStroke(1.2.dp, solidAccent.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(68.dp)
+                                .testTag("pick_note_image_button")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                val bmp = previewBitmap
+                                if (bmp != null) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = "Selected note image",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(54.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .border(1.dp, solidAccent.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Image attached",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = solidAccent,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = "Tap to change",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { noteImagePath = "" },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                    ) {
+                                        Text("Remove", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(solidAccent.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PhotoLibrary,
+                                            contentDescription = null,
+                                            tint = solidAccent,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (isPickingImage) "Loading image..." else "Choose image from storage",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                            color = solidAccent,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "Tap icon on PDF later to zoom",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
-                    // Row 2: Icons | Divider | Color pill all in one horizontal row
+                    // Row 3: Icons | Divider | Color pill all in one compact horizontal row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Row(
                             modifier = Modifier
                                 .weight(1.1f)
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             CommentIconStyle.entries.forEach { style ->
@@ -657,7 +974,7 @@ fun AddCommentDialog(
                                 Box(
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
-                                        .size(34.dp)
+                                        .size(30.dp)
                                         .clip(CircleShape)
                                         .background(
                                             if (isSel) Brush.linearGradient(listOf(accentLight, solidAccent))
@@ -679,7 +996,7 @@ fun AddCommentDialog(
                                         imageVector = style.toVector(),
                                         contentDescription = style.labelEn,
                                         tint = if (isSel) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
@@ -688,8 +1005,8 @@ fun AddCommentDialog(
                         Box(
                             modifier = Modifier
                                 .width(1.dp)
-                                .height(24.dp)
-                                .background(MaterialTheme.colorScheme.outlineVariant)
+                                .height(22.dp)
+                                .background(solidAccent.copy(alpha = 0.35f))
                         )
 
                         Surface(
@@ -700,8 +1017,8 @@ fun AddCommentDialog(
                             Row(
                                 modifier = Modifier
                                     .horizontalScroll(rememberScrollState())
-                                    .padding(horizontal = 5.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    .padding(horizontal = 4.dp, vertical = 3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 CommentBadgeColors.forEach { argb ->
@@ -710,7 +1027,7 @@ fun AddCommentDialog(
                                     Box(
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
-                                            .size(24.dp)
+                                            .size(22.dp)
                                             .clip(CircleShape)
                                             .background(c)
                                             .border(
@@ -730,7 +1047,7 @@ fun AddCommentDialog(
                                                 imageVector = Icons.Filled.Check,
                                                 contentDescription = "Selected color",
                                                 tint = Color.White,
-                                                modifier = Modifier.size(13.dp)
+                                                modifier = Modifier.size(12.dp)
                                             )
                                         }
                                     }
@@ -739,7 +1056,7 @@ fun AddCommentDialog(
                         }
                     }
 
-                    // Optional expandable Opacity, Size, Style (Circle/Icon) & Font options
+                    // Expandable Opacity, Size, Shape & Font options
                     AnimatedVisibility(
                         visible = showTuneOptions,
                         enter = expandVertically() + fadeIn(),
@@ -749,20 +1066,17 @@ fun AddCommentDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .background(solidAccent.copy(alpha = 0.06f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("Opacity", style = MaterialTheme.typography.labelSmall)
                                         Text(
                                             "${(chosenOpacity * 100f).roundToInt()}%",
@@ -786,10 +1100,7 @@ fun AddCommentDialog(
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     val pct = (((chosenSizeRatio - 0.022f) / (0.18f - 0.022f)) * 100f).roundToInt()
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("Size", style = MaterialTheme.typography.labelSmall)
                                         Text(
                                             "$pct%",
@@ -810,8 +1121,8 @@ fun AddCommentDialog(
                                             .testTag("add_comment_size_slider")
                                     )
                                 }
-                                val previewDp = (14f + ((chosenSizeRatio - 0.022f) / (0.18f - 0.022f)) * 22f).dp
-                                Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                                val previewDp = (14f + ((chosenSizeRatio - 0.022f) / (0.18f - 0.022f)) * 20f).dp
+                                Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
                                     StylishCommentBadge(
                                         iconStyle = chosenIcon,
                                         color = accent,
@@ -834,7 +1145,7 @@ fun AddCommentDialog(
                                     }
                                 )
                                 if (availableFonts.isNotEmpty()) {
-                                    Spacer(Modifier.width(8.dp))
+                                    Spacer(Modifier.width(6.dp))
                                     FontPickerChipRow(
                                         availableFonts = availableFonts,
                                         selectedFontPath = chosenFontPath,
@@ -850,7 +1161,7 @@ fun AddCommentDialog(
                         }
                     }
 
-                    // Row 3: Compact footer with discreet Tune toggle, Circle/Icon quick toggle, Cancel, and Pin
+                    // Row 4: Tight footer (Tune icon | Cancel | Pin)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -862,40 +1173,53 @@ fun AddCommentDialog(
                             Icon(
                                 imageVector = Icons.Filled.Tune,
                                 contentDescription = "Size and opacity",
-                                tint = if (showTuneOptions) solidAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                tint = if (showTuneOptions) solidAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                 modifier = Modifier.size(18.dp)
                             )
+                        }
+                        if (!isImageMode && isHtmlNoteContent(text)) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = solidAccent.copy(alpha = 0.14f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Filled.Language, contentDescription = null, tint = solidAccent, modifier = Modifier.size(12.dp))
+                                    Text("HTML", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = solidAccent)
+                                }
+                            }
                         }
                         Spacer(Modifier.weight(1f))
                         TextButton(
                             onClick = onDismiss,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                         ) {
-                            Text(
-                                text = "Cancel",
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            Text("Cancel", color = solidAccent)
                         }
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(2.dp))
                         Button(
                             onClick = {
-                                val trimmed = text.trim()
-                                if (trimmed.isNotEmpty()) {
-                                    onSave(trimmed, chosenIcon, chosenColorArgb, chosenSizeRatio, chosenShowCircle, chosenFontPath)
+                                val finalText = if (isImageMode) "" else text.trim()
+                                val finalImg = if (isImageMode) noteImagePath else ""
+                                if (finalImg.isNotBlank() || finalText.isNotEmpty()) {
+                                    onSave(finalText, chosenIcon, chosenColorArgb, chosenSizeRatio, chosenShowCircle, chosenFontPath, finalImg)
                                 }
                             },
-                            enabled = text.isNotBlank(),
+                            enabled = canSave,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = solidAccent),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                             modifier = Modifier.testTag("save_comment_button")
                         ) {
                             Icon(
                                 imageVector = chosenIcon.toVector(),
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text(confirmLabel)
                         }
                     }
@@ -931,6 +1255,7 @@ fun CommentViewerDialog(
             defaultFontPath = note.fontPath,
             availableFonts = availableFonts,
             initialText = note.text,
+            initialNoteImagePath = note.noteImagePath,
             confirmLabel = "Save",
             onSelectDefaultIcon = onSelectDefaultIcon,
             onSelectDefaultColor = onSelectDefaultColor,
@@ -938,10 +1263,11 @@ fun CommentViewerDialog(
             onSelectDefaultShowCircle = onSelectDefaultShowCircle,
             onSelectDefaultFontPath = onSelectDefaultFontPath,
             onDismiss = { isEditing = false },
-            onSave = { updatedText, icon, colorArgb, sizeRatio, showCircle, fontPath ->
+            onSave = { updatedText, icon, colorArgb, sizeRatio, showCircle, fontPath, updatedImgPath ->
                 onUpdate(
                     note.copy(
                         text = updatedText,
+                        noteImagePath = updatedImgPath,
                         commentIcon = icon.name,
                         colorArgb = colorArgb,
                         commentSizeRatio = sizeRatio,
@@ -958,6 +1284,32 @@ fun CommentViewerDialog(
     val solidAccent = Color(note.colorArgb.toInt()).copy(alpha = 1f)
     val accentLight = remember(solidAccent) { lighten(solidAccent, 0.25f) }
     val commentFontFamily = remember(note.fontPath) { CustomFontManager.loadComposeFontFamily(note.fontPath) }
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
+    val hasImage = remember(note.noteImagePath) {
+        note.noteImagePath.isNotBlank() && File(note.noteImagePath).exists()
+    }
+    val isHtml = remember(note.text, hasImage) { !hasImage && isHtmlNoteContent(note.text) }
+
+    var loadedImage by remember(note.noteImagePath) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(note.noteImagePath, hasImage) {
+        loadedImage = if (hasImage) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val file = File(note.noteImagePath)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(file.absolutePath, bounds)
+                    var sample = 1
+                    while (max(bounds.outWidth / sample, bounds.outHeight / sample) > 1600) sample *= 2
+                    BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+                }.getOrNull()
+            }
+        } else null
+    }
+
+    var imgScale by remember(note.id) { mutableFloatStateOf(1f) }
+    var imgOffset by remember(note.id) { mutableStateOf(Offset.Zero) }
+    var imgBoxSize by remember { mutableStateOf(IntSize.Zero) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -966,20 +1318,17 @@ fun CommentViewerDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = if (hasImage || isHtml) 12.dp else 18.dp),
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(
                 width = 1.6.dp,
                 brush = Brush.linearGradient(
-                    listOf(
-                        solidAccent.copy(alpha = 0.65f),
-                        accentLight.copy(alpha = 0.4f)
-                    )
+                    listOf(solidAccent.copy(alpha = 0.72f), accentLight.copy(alpha = 0.45f))
                 )
             ),
             tonalElevation = 6.dp,
-            shadowElevation = 16.dp
+            shadowElevation = 18.dp
         ) {
             Column(
                 modifier = Modifier
@@ -998,35 +1347,149 @@ fun CommentViewerDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(6.dp)
+                        .height(5.dp)
                         .background(Brush.horizontalGradient(listOf(solidAccent, accentLight, solidAccent.copy(alpha = 0.75f))))
                 )
 
-                // Comment text body
-                Text(
-                    text = note.text,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        lineHeight = 24.sp,
-                        fontFamily = commentFontFamily ?: FontFamily.Default
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 60.dp, max = 280.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 12.dp)
-                )
+                when {
+                    hasImage -> {
+                        // Zoomable Image Note Overlay
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 200.dp, max = 460.dp)
+                                .padding(horizontal = 8.dp, vertical = 8.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF0E1117))
+                                .onSizeChanged { imgBoxSize = it }
+                                .pointerInput(note.id) {
+                                    detectTapGestures(
+                                        onDoubleTap = {
+                                            if (imgScale > 1.2f) {
+                                                imgScale = 1f
+                                                imgOffset = Offset.Zero
+                                            } else {
+                                                imgScale = 2.5f
+                                            }
+                                        }
+                                    )
+                                }
+                                .pointerInput(note.id) {
+                                    detectTransformGestures { _, pan, zoom, _ ->
+                                        val nextScale = (imgScale * zoom).coerceIn(1f, 5f)
+                                        imgScale = nextScale
+                                        if (nextScale <= 1.01f) {
+                                            imgOffset = Offset.Zero
+                                        } else {
+                                            val maxX = (imgBoxSize.width * (nextScale - 1f)) / 2f
+                                            val maxY = (imgBoxSize.height * (nextScale - 1f)) / 2f
+                                            imgOffset = Offset(
+                                                x = (imgOffset.x + pan.x).coerceIn(-maxX, maxX),
+                                                y = (imgOffset.y + pan.y).coerceIn(-maxY, maxY)
+                                            )
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val bmp = loadedImage
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = "Note image",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .graphicsLayer {
+                                            scaleX = imgScale
+                                            scaleY = imgScale
+                                            translationX = imgOffset.x
+                                            translationY = imgOffset.y
+                                        }
+                                )
+                            } else {
+                                Text(
+                                    text = "Loading image...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.7f),
+                                    modifier = Modifier.padding(32.dp)
+                                )
+                            }
+                            if (imgScale > 1.05f) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = Color.Black.copy(alpha = 0.6f),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(8.dp)
+                                ) {
+                                    Text(
+                                        text = "${(imgScale * 100).roundToInt()}%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    isHtml -> {
+                        // Sandboxed HTML WebView Overlay (JS & file access disabled + strict CSP)
+                        val htmlDoc = remember(note.text, isDarkTheme) { wrapHtmlDocument(note.text, isDarkTheme) }
+                        AndroidView(
+                            factory = { ctx ->
+                                WebView(ctx).apply {
+                                    settings.javaScriptEnabled = false
+                                    settings.allowFileAccess = false
+                                    settings.allowContentAccess = false
+                                    settings.builtInZoomControls = true
+                                    settings.displayZoomControls = false
+                                    settings.loadWithOverviewMode = true
+                                    settings.useWideViewPort = false
+                                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                }
+                            },
+                            update = { wv ->
+                                wv.loadDataWithBaseURL(null, htmlDoc, "text/html", "UTF-8", null)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 120.dp, max = 380.dp)
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .testTag("html_note_webview")
+                        )
+                    }
+
+                    else -> {
+                        // Plain styled comment text
+                        Text(
+                            text = note.text,
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                lineHeight = 22.sp,
+                                fontFamily = commentFontFamily ?: FontFamily.Default
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp, max = 260.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)
+                        )
+                    }
+                }
 
                 HorizontalDivider(
-                    color = solidAccent.copy(alpha = 0.18f),
-                    modifier = Modifier.padding(horizontal = 14.dp)
+                    color = solidAccent.copy(alpha = 0.2f),
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 )
 
                 // Bottom-right action icons: Edit | Delete | ✘
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1036,7 +1499,7 @@ fun CommentViewerDialog(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(32.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(solidAccent.copy(alpha = 0.14f)),
                             contentAlignment = Alignment.Center
@@ -1045,7 +1508,7 @@ fun CommentViewerDialog(
                                 imageVector = Icons.Filled.Edit,
                                 contentDescription = "Edit comment",
                                 tint = solidAccent,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                         }
                     }
@@ -1055,7 +1518,7 @@ fun CommentViewerDialog(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(32.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(MaterialTheme.colorScheme.error.copy(alpha = 0.10f)),
                             contentAlignment = Alignment.Center
@@ -1064,7 +1527,7 @@ fun CommentViewerDialog(
                                 imageVector = Icons.Filled.DeleteOutline,
                                 contentDescription = "Delete comment",
                                 tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }

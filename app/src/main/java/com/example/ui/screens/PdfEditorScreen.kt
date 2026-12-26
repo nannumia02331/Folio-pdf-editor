@@ -19,6 +19,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -103,6 +104,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -133,6 +135,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.attachments.AttachmentHelper
 import com.example.data.local.PdfDocumentEntity
 import com.example.data.local.SavedSignatureEntity
@@ -199,6 +202,7 @@ fun PdfEditorScreen(
     defaultVoiceShowCircle: Boolean = true,
     defaultTextFontPath: String = "",
     defaultCommentFontPath: String = "",
+    toolbarOrder: List<String> = emptyList(),
     signatures: List<SavedSignatureEntity>,
     onSelectDefaultCommentIcon: (CommentIconStyle) -> Unit,
     onSelectDefaultCommentColor: (Long) -> Unit,
@@ -209,6 +213,7 @@ fun PdfEditorScreen(
     onSelectDefaultVoiceShowCircle: (Boolean) -> Unit = {},
     onSelectDefaultTextFontPath: (String) -> Unit = {},
     onSelectDefaultCommentFontPath: (String) -> Unit = {},
+    onSaveToolbarOrder: (List<String>) -> Unit = {},
     onBack: () -> Unit,
     onSaveDraftAnnotations: (Map<Int, List<PdfAnnotation>>) -> Unit,
     onSaveBookmarks: (Set<Int>) -> Unit,
@@ -543,7 +548,29 @@ fun PdfEditorScreen(
             )
         },
         bottomBar = {
-            // Fixed-height single bottom tool dock so PDF viewport NEVER shifts when opening options!
+            // Fixed-height single bottom tool dock (long-press & drag horizontally to reorder tools!)
+            val defaultDockKeys = remember {
+                EditorTool.entries
+                    .filter { it != EditorTool.ATTACHMENT }
+                    .map { "TOOL_${it.name}" } + listOf("FONT", "TOOL_ATTACHMENT", "AI")
+            }
+            fun resolveDockKeys(saved: List<String>): List<String> {
+                val valid = saved.filter { it in defaultDockKeys }.distinct()
+                return valid + defaultDockKeys.filterNot { it in valid }
+            }
+            var dockOrder by remember { mutableStateOf(resolveDockKeys(toolbarOrder)) }
+            var draggingKey by remember { mutableStateOf<String?>(null) }
+            var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+            val itemWidthsPx = remember { mutableStateMapOf<String, Float>() }
+            val latestOrder by rememberUpdatedState(dockOrder)
+            val spacingPx = with(LocalDensity.current) { 4.dp.toPx() }
+
+            LaunchedEffect(toolbarOrder) {
+                if (draggingKey == null) {
+                    dockOrder = resolveDockKeys(toolbarOrder)
+                }
+            }
+
             Surface(
                 tonalElevation = 4.dp,
                 shadowElevation = 6.dp,
@@ -554,145 +581,208 @@ fun PdfEditorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .horizontalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState(), enabled = draggingKey == null)
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    EditorTool.entries.filter { it != EditorTool.ATTACHMENT }.forEach { tool ->
-                        val isSelected = tool == activeTool
-                        val tint = when {
-                            isSelected && tool == EditorTool.REDACT -> CrimsonError
-                            isSelected -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                        Surface(
-                            onClick = {
-                                // Preserve zoom/pan across tool switches & toggle active tool off when tapped again
-                                activeTool = if (tool == activeTool && tool != EditorTool.VIEW) {
-                                    EditorTool.VIEW
-                                } else {
-                                    tool
+                    dockOrder.forEach { key ->
+                        androidx.compose.runtime.key(key) {
+                        val isDragging = draggingKey == key
+                        val dragModifier = Modifier
+                            .zIndex(if (isDragging) 2f else 0f)
+                            .onSizeChanged { itemWidthsPx[key] = it.width.toFloat() }
+                            .graphicsLayer {
+                                if (isDragging) {
+                                    translationX = dragOffsetPx
+                                    scaleX = 1.07f
+                                    scaleY = 1.07f
+                                    shadowElevation = 14f
                                 }
-                                clearTransformSelection()
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) tint.copy(alpha = 0.14f) else Color.Transparent,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("editor_tool_${tool.name.lowercase()}")
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (tool == EditorTool.STICKY_NOTE) defaultCommentIcon.toVector() else toolIcon(tool),
-                                    contentDescription = tool.labelEn,
-                                    tint = tint,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = tool.labelEn,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tint,
-                                    maxLines = 1
+                            }
+                            .pointerInput(key) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        draggingKey = key
+                                        dragOffsetPx = 0f
+                                    },
+                                    onDragEnd = {
+                                        draggingKey = null
+                                        dragOffsetPx = 0f
+                                        onSaveToolbarOrder(latestOrder)
+                                    },
+                                    onDragCancel = {
+                                        draggingKey = null
+                                        dragOffsetPx = 0f
+                                        onSaveToolbarOrder(latestOrder)
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dragOffsetPx += dragAmount.x
+                                        var order = latestOrder
+                                        var idx = order.indexOf(key)
+                                        while (idx >= 0 && idx < order.lastIndex) {
+                                            val nextKey = order[idx + 1]
+                                            val threshold = ((itemWidthsPx[nextKey] ?: 140f) + spacingPx) * 0.55f
+                                            if (dragOffsetPx > threshold) {
+                                                val mutable = order.toMutableList()
+                                                mutable[idx] = nextKey
+                                                mutable[idx + 1] = key
+                                                order = mutable
+                                                dockOrder = mutable
+                                                dragOffsetPx -= (itemWidthsPx[nextKey] ?: 140f) + spacingPx
+                                                idx++
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            } else break
+                                        }
+                                        while (idx > 0) {
+                                            val prevKey = order[idx - 1]
+                                            val threshold = ((itemWidthsPx[prevKey] ?: 140f) + spacingPx) * 0.55f
+                                            if (dragOffsetPx < -threshold) {
+                                                val mutable = order.toMutableList()
+                                                mutable[idx] = prevKey
+                                                mutable[idx - 1] = key
+                                                order = mutable
+                                                dockOrder = mutable
+                                                dragOffsetPx += (itemWidthsPx[prevKey] ?: 140f) + spacingPx
+                                                idx--
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            } else break
+                                        }
+                                    }
                                 )
                             }
+
+                        when {
+                            key == "FONT" -> {
+                                Surface(
+                                    onClick = {
+                                        if (draggingKey == null) {
+                                            clearTransformSelection()
+                                            showFontManager = true
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isDragging) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                    border = if (isDragging) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                                    modifier = dragModifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("editor_font_button")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.FontDownload,
+                                            contentDescription = "Fonts",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = "Font",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+
+                            key == "AI" -> {
+                                Surface(
+                                    onClick = { if (draggingKey == null) onOpenAi(currentPage) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isDragging) CobaltTertiary.copy(alpha = 0.28f) else CobaltTertiary.copy(alpha = 0.14f),
+                                    border = if (isDragging) BorderStroke(1.5.dp, CobaltTertiary) else null,
+                                    modifier = dragModifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("editor_ai_button")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.AutoAwesome,
+                                            contentDescription = "AI Assistant",
+                                            tint = CobaltTertiary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = "AI",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = CobaltTertiary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+
+                            key.startsWith("TOOL_") -> {
+                                val tool = remember(key) {
+                                    runCatching { EditorTool.valueOf(key.removePrefix("TOOL_")) }.getOrNull()
+                                }
+                                if (tool != null) {
+                                    val isSelected = tool == activeTool
+                                    val tint = when {
+                                        isSelected && tool == EditorTool.REDACT -> CrimsonError
+                                        isSelected -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                    val label = if (tool == EditorTool.ATTACHMENT) "Attach" else tool.labelEn
+                                    val iconVec = when (tool) {
+                                        EditorTool.STICKY_NOTE -> defaultCommentIcon.toVector()
+                                        EditorTool.ATTACHMENT -> Icons.Filled.AttachFile
+                                        else -> toolIcon(tool)
+                                    }
+                                    Surface(
+                                        onClick = {
+                                            if (draggingKey == null) {
+                                                activeTool = if (tool == activeTool && tool != EditorTool.VIEW) {
+                                                    EditorTool.VIEW
+                                                } else {
+                                                    tool
+                                                }
+                                                clearTransformSelection()
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = when {
+                                            isDragging -> tint.copy(alpha = 0.24f)
+                                            isSelected -> tint.copy(alpha = 0.14f)
+                                            else -> Color.Transparent
+                                        },
+                                        border = if (isDragging) BorderStroke(1.5.dp, tint) else null,
+                                        modifier = dragModifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("editor_tool_${tool.name.lowercase()}")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = iconVec,
+                                                contentDescription = label,
+                                                tint = tint,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = tint,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    }
-                    // Font menu button (right before Attach & AI)
-                    Surface(
-                        onClick = {
-                            clearTransformSelection()
-                            showFontManager = true
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color.Transparent,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("editor_font_button")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.FontDownload,
-                                contentDescription = "Fonts",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "Font",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    // Attachment tool button (right after Font, before AI)
-                    val isAttachSelected = activeTool == EditorTool.ATTACHMENT
-                    val attachTint = if (isAttachSelected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-                    Surface(
-                        onClick = {
-                            activeTool = if (isAttachSelected) EditorTool.VIEW else EditorTool.ATTACHMENT
-                            clearTransformSelection()
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isAttachSelected) attachTint.copy(alpha = 0.14f) else Color.Transparent,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("editor_tool_attachment")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.AttachFile,
-                                contentDescription = "Attach",
-                                tint = attachTint,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "Attach",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = attachTint,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    // Quick AI Pill inside Editor Dock
-                    Surface(
-                        onClick = { onOpenAi(currentPage) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = CobaltTertiary.copy(alpha = 0.14f),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("editor_ai_button")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Icon(
-                                Icons.Filled.AutoAwesome,
-                                contentDescription = "AI Assistant",
-                                tint = CobaltTertiary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "AI",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = CobaltTertiary
-                            )
                         }
                     }
                 }
@@ -1561,7 +1651,7 @@ fun PdfEditorScreen(
             onSelectDefaultShowCircle = onSelectDefaultCommentShowCircle,
             onSelectDefaultFontPath = onSelectDefaultCommentFontPath,
             onDismiss = { showNoteDialogAt = null },
-            onSave = { commentText, chosenIcon, chosenColor, chosenSize, chosenShowCircle, chosenFontPath ->
+            onSave = { commentText, chosenIcon, chosenColor, chosenSize, chosenShowCircle, chosenFontPath, noteImgPath ->
                 val newNote = PdfAnnotation(
                     id = UUID.randomUUID().toString(),
                     type = AnnotationType.STICKY_NOTE,
@@ -1569,6 +1659,7 @@ fun PdfEditorScreen(
                     x1 = pt.x,
                     y1 = pt.y,
                     text = commentText,
+                    noteImagePath = noteImgPath,
                     commentIcon = chosenIcon.name,
                     commentSizeRatio = chosenSize,
                     showCircleBackground = chosenShowCircle,
@@ -1613,9 +1704,9 @@ fun PdfEditorScreen(
             text = {
                 Text(
                     if (hasRedactions) {
-                        "Saving will permanently burn all annotations, signatures, stamps, and BLACK REDACTION boxes into the PDF pages. Comment & voice icons remain interactive inside FolioPDF."
+                        "Saving will permanently burn all annotations, signatures, stamps, and BLACK REDACTION boxes into the PDF pages. Comment & voice icons remain interactive inside TalGol PDF."
                     } else {
-                        "Flatten all edits, annotations, stamps, and signatures directly into the PDF file so any viewer can see them. Comment & voice icons remain interactive inside FolioPDF."
+                        "Flatten all edits, annotations, stamps, and signatures directly into the PDF file so any viewer can see them. Comment & voice icons remain interactive inside TalGol PDF."
                     }
                 )
             },

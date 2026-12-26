@@ -136,38 +136,45 @@ fun CompactAddTextDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp),
+                .padding(horizontal = 16.dp),
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(
-                width = 1.5.dp,
+                width = 1.6.dp,
                 brush = Brush.linearGradient(
                     listOf(
-                        solidAccent.copy(alpha = 0.45f),
-                        accentLight.copy(alpha = 0.35f)
+                        solidAccent.copy(alpha = 0.72f),
+                        accentLight.copy(alpha = 0.48f)
                     )
                 )
             ),
-            tonalElevation = 5.dp,
-            shadowElevation = 14.dp
+            tonalElevation = 6.dp,
+            shadowElevation = 16.dp
         ) {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                solidAccent.copy(alpha = 0.08f),
-                                Color.Transparent
+                                solidAccent.copy(alpha = 0.12f),
+                                MaterialTheme.colorScheme.surface,
+                                accentLight.copy(alpha = 0.05f)
                             )
                         )
                     )
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .background(Brush.horizontalGradient(listOf(solidAccent, accentLight, solidAccent.copy(alpha = 0.7f))))
+                )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     // Compact text input with bare top-right ✘ close button — no "Add Text" title!
                     Row(

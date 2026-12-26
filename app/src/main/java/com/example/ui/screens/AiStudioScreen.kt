@@ -173,7 +173,7 @@ fun AiStudioScreen(
                                         )
                                     }
                                     Text(
-                                        text = localized(language, "FolioPDF AI Studio", "FolioPDF AI স্টুডিও"),
+                                        text = localized(language, "TalGol PDF AI Studio", "TalGol PDF AI স্টুডিও"),
                                         style = MaterialTheme.typography.headlineSmall,
                                         color = Color.White
                                     )

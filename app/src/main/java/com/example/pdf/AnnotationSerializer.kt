@@ -71,6 +71,7 @@ object AnnotationSerializer {
             put("cSz", ann.commentSizeRatio.toDouble())
             put("showCircle", ann.showCircleBackground)
             if (ann.fontPath.isNotEmpty()) put("fontPath", ann.fontPath)
+            if (ann.noteImagePath.isNotEmpty()) put("noteImg", ann.noteImagePath)
         }
         if (ann.type == AnnotationType.TEXT_BOX && ann.fontPath.isNotEmpty()) {
             put("fontPath", ann.fontPath)
@@ -134,6 +135,7 @@ object AnnotationSerializer {
             attachmentUriOrPath = obj.optString("attPath", ""),
             attachmentSizeRatio = obj.optDouble("attSz", 0.085).toFloat().coerceIn(0.028f, 0.28f),
             attachmentMimeType = obj.optString("attMime", ""),
+            noteImagePath = obj.optString("noteImg", ""),
             timestamp = obj.optLong("ts", System.currentTimeMillis()),
             points = obj.optJSONArray("pts")?.let { decodePointList(it) }.orEmpty(),
             signatureStrokes = obj.optJSONArray("sig")?.let { decodeStrokes(it) }.orEmpty()

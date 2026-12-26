@@ -152,6 +152,7 @@ data class PdfAnnotation(
     val attachmentUriOrPath: String = "",
     val attachmentSizeRatio: Float = 0.085f,
     val attachmentMimeType: String = "",
+    val noteImagePath: String = "",
     val timestamp: Long = System.currentTimeMillis()
 )
 

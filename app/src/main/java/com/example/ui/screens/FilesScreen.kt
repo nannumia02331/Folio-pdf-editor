@@ -338,7 +338,7 @@ fun FilesScreen(
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text(localized(language, "Delete document?", "ফাইল মুছবেন?")) },
-            text = { Text("\"${target.title}\" will be permanently removed from FolioPDF.") },
+            text = { Text("\"${target.title}\" will be permanently removed from TalGol PDF.") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -378,7 +378,7 @@ private fun HeroWorkspaceCard(
         Box(modifier = Modifier.fillMaxWidth()) {
             AsyncImage(
                 model = R.drawable.img_hero_workspace_1798133135849,
-                contentDescription = "FolioPDF editorial workspace",
+                contentDescription = "TalGol PDF editorial workspace",
                 placeholder = previewPainter,
                 error = previewPainter,
                 contentScale = ContentScale.Crop,
@@ -410,7 +410,7 @@ private fun HeroWorkspaceCard(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = "FolioPDF Studio",
+                            text = "TalGol PDF",
                             style = MaterialTheme.typography.headlineMedium,
                             color = Color.White
                         )

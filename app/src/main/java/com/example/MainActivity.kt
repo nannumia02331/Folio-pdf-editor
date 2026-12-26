@@ -318,6 +318,7 @@ private fun FolioAppRoot(incomingPdfUri: Uri?) {
                                 defaultVoiceShowCircle = prefs.defaultVoiceShowCircle,
                                 defaultTextFontPath = prefs.defaultTextFontPath,
                                 defaultCommentFontPath = prefs.defaultCommentFontPath,
+                                toolbarOrder = prefs.toolbarOrder,
                                 signatures = signatures,
                                 onSelectDefaultCommentIcon = folioVm::setDefaultCommentIcon,
                                 onSelectDefaultCommentColor = folioVm::setDefaultCommentColor,
@@ -328,6 +329,7 @@ private fun FolioAppRoot(incomingPdfUri: Uri?) {
                                 onSelectDefaultVoiceShowCircle = folioVm::setDefaultVoiceShowCircle,
                                 onSelectDefaultTextFontPath = folioVm::setDefaultTextFontPath,
                                 onSelectDefaultCommentFontPath = folioVm::setDefaultCommentFontPath,
+                                onSaveToolbarOrder = folioVm::setToolbarOrder,
                                 onBack = { currentScreen = AppScreen.Home },
                                 onSaveDraftAnnotations = { folioVm.saveDraftAnnotations(doc.id, it) },
                                 onSaveBookmarks = { folioVm.saveBookmarks(doc.id, it) },
@@ -658,7 +660,7 @@ private fun FolioAppRoot(incomingPdfUri: Uri?) {
         pinUnlockTarget?.let { (doc, onUnlocked) ->
             PinDialog(
                 title = "Unlock \"${doc.title}\"",
-                subtitle = "Enter your FolioPDF Vault PIN to open this document.",
+                subtitle = "Enter your TalGol PDF Vault PIN to open this document.",
                 errorText = pinError,
                 onDismiss = { pinUnlockTarget = null; pinError = null },
                 onSubmit = { pin ->

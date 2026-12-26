@@ -33,7 +33,7 @@ object SamplePdfFactory {
                 c.drawText("BUILT-IN SAMPLE PDF", 60f, 75f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.WHITE; textSize = 10f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 })
-                c.drawText("FolioPDF Studio", 48f, 148f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                c.drawText("TalGol PDF", 48f, 148f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.WHITE; textSize = 36f; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 })
                 c.drawText("Complete PDF Editing, Signing, Organizing & AI Guide", 48f, 184f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -69,7 +69,7 @@ object SamplePdfFactory {
                     y += 66f
                 }
 
-                c.drawText("Page 1 of 3  •  FolioPDF Built-in Sample", 48f, H - 30f, footerPaint())
+                c.drawText("Page 1 of 3  •  TalGol PDF Built-in Sample", 48f, H - 30f, footerPaint())
                 pdf.finishPage(page)
             }
 
@@ -164,7 +164,7 @@ object SamplePdfFactory {
                 c.drawText("PLACE STAMP HERE", 340f, 544f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.parseColor("#1E7E63"); textSize = 10f; typeface = Typeface.DEFAULT_BOLD
                 })
-                c.drawText("Page 3 of 3  •  FolioPDF Built-in Sample", 48f, H - 30f, footerPaint())
+                c.drawText("Page 3 of 3  •  TalGol PDF Built-in Sample", 48f, H - 30f, footerPaint())
                 pdf.finishPage(page)
             }
 

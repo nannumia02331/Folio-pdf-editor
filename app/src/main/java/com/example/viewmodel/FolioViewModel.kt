@@ -415,6 +415,10 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepo.setDefaultCommentFontPath(path) }
     }
 
+    fun setToolbarOrder(order: List<String>) {
+        viewModelScope.launch { prefsRepo.setToolbarOrder(order) }
+    }
+
     fun setPin(pin: String) {
         viewModelScope.launch {
             prefsRepo.setPin(pin)

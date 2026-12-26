@@ -50,7 +50,7 @@ class PdfRepository(
             documentDao.upsert(
                 PdfDocumentEntity(
                     id = id,
-                    title = "FolioPDF Quick Guide",
+                    title = "TalGol PDF Quick Guide",
                     filePath = outFile.absolutePath,
                     pageCount = pages,
                     fileSizeBytes = outFile.length(),

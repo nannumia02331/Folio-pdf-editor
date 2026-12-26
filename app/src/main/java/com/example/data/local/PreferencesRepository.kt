@@ -38,6 +38,7 @@ data class UserPreferences(
     val defaultVoiceShowCircle: Boolean = true,
     val defaultTextFontPath: String = "",
     val defaultCommentFontPath: String = "",
+    val toolbarOrder: List<String> = emptyList(),
     val hasPin: Boolean = false,
     val pinHash: String = "",
     val pinSalt: String = ""
@@ -58,6 +59,7 @@ class PreferencesRepository(private val context: Context) {
         val VOICE_SHOW_CIRCLE = booleanPreferencesKey("voice_show_circle")
         val TEXT_FONT_PATH = stringPreferencesKey("text_font_path")
         val COMMENT_FONT_PATH = stringPreferencesKey("comment_font_path")
+        val TOOLBAR_ORDER = stringPreferencesKey("toolbar_order")
         val PIN_HASH = stringPreferencesKey("pin_hash")
         val PIN_SALT = stringPreferencesKey("pin_salt")
     }
@@ -83,6 +85,11 @@ class PreferencesRepository(private val context: Context) {
             defaultVoiceShowCircle = prefs[Keys.VOICE_SHOW_CIRCLE] ?: true,
             defaultTextFontPath = prefs[Keys.TEXT_FONT_PATH].orEmpty(),
             defaultCommentFontPath = prefs[Keys.COMMENT_FONT_PATH].orEmpty(),
+            toolbarOrder = prefs[Keys.TOOLBAR_ORDER]
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty(),
             hasPin = hash.isNotBlank() && salt.isNotBlank(),
             pinHash = hash,
             pinSalt = salt
@@ -139,6 +146,12 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setDefaultCommentFontPath(path: String) {
         context.folioDataStore.edit { it[Keys.COMMENT_FONT_PATH] = path }
+    }
+
+    suspend fun setToolbarOrder(order: List<String>) {
+        context.folioDataStore.edit {
+            it[Keys.TOOLBAR_ORDER] = order.filter { key -> key.isNotBlank() }.joinToString(",")
+        }
     }
 
     suspend fun setPin(pin: String) {

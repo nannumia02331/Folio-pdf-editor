@@ -28,9 +28,12 @@ import com.example.model.PdfAnnotation
 import com.example.model.WatermarkConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.OutputStream
+import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
@@ -372,47 +375,79 @@ object PdfEngine {
     ): Boolean = withContext(Dispatchers.IO) {
         if (!sourceFile.exists()) return@withContext false
         runCatching {
+            val hasVisualEdits = watermark?.text?.isNotBlank() == true ||
+                pageNumbers?.let { it.enabled || it.headerText.isNotBlank() } == true ||
+                annotationsByPage.values.flatten().any { it.type != AnnotationType.ATTACHMENT }
+
+            // Fast path: if only interactive attachments or no visual edits exist, skip re-rendering
+            if (!hasVisualEdits) {
+                outputFile.parentFile?.mkdirs()
+                if (sourceFile.canonicalPath != outputFile.canonicalPath) {
+                    sourceFile.copyTo(outputFile, overwrite = true)
+                }
+                return@withContext true
+            }
+
             val tmpFile = File(outputFile.parentFile, "${outputFile.name}.tmp")
+            tmpFile.parentFile?.mkdirs()
             ParcelFileDescriptor.open(sourceFile, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
                 PdfRenderer(fd).use { renderer ->
-                    val pdf = PdfDocument()
                     val count = renderer.pageCount
-                    for (idx in 0 until count) {
-                        renderer.openPage(idx).use { srcPage ->
-                            val w = srcPage.width.coerceAtLeast(1)
-                            val h = srcPage.height.coerceAtLeast(1)
-                            val scale = (1400f / max(w, h)).coerceIn(1.0f, 2.2f)
-                            val bmpW = (w * scale).toInt()
-                            val bmpH = (h * scale).toInt()
-                            val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
-                            bmp.eraseColor(Color.WHITE)
-                            srcPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                    if (count <= 0) return@withContext false
+                    val maxSide = when {
+                        count > 20 -> 900f
+                        count > 10 -> 1000f
+                        else -> 1140f
+                    }
+                    val jpegQuality = if (count > 20) 72 else 78
 
-                            val pageInfo = PdfDocument.PageInfo.Builder(w, h, idx + 1).create()
-                            val outPage = pdf.startPage(pageInfo)
-                            val canvas = outPage.canvas
-                            canvas.drawBitmap(bmp, null, Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
-                            bmp.recycle()
+                    FastJpegPdfWriter(tmpFile, count).use { writer ->
+                        for (idx in 0 until count) {
+                            renderer.openPage(idx).use { srcPage ->
+                                val w = srcPage.width.coerceAtLeast(1)
+                                val h = srcPage.height.coerceAtLeast(1)
+                                val scale = (maxSide / max(w, h)).coerceIn(0.65f, 1.85f)
+                                val bmpW = (w * scale).toInt().coerceIn(64, 1800)
+                                val bmpH = (h * scale).toInt().coerceIn(64, 2400)
+                                val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                                bmp.eraseColor(Color.WHITE)
+                                srcPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
 
-                            val anns = annotationsByPage[idx].orEmpty()
-                            drawAnnotationsOnCanvas(canvas, w.toFloat(), h.toFloat(), anns)
-                            watermark?.takeIf { it.text.isNotBlank() }?.let {
-                                drawWatermark(canvas, w.toFloat(), h.toFloat(), it)
+                                val canvas = Canvas(bmp)
+                                canvas.save()
+                                canvas.scale(bmpW.toFloat() / w.toFloat(), bmpH.toFloat() / h.toFloat())
+                                val anns = annotationsByPage[idx].orEmpty()
+                                drawAnnotationsOnCanvas(canvas, w.toFloat(), h.toFloat(), anns)
+                                watermark?.takeIf { it.text.isNotBlank() }?.let {
+                                    drawWatermark(canvas, w.toFloat(), h.toFloat(), it)
+                                }
+                                pageNumbers?.takeIf { it.enabled || it.headerText.isNotBlank() }?.let {
+                                    drawHeaderFooter(canvas, w.toFloat(), h.toFloat(), idx + 1, count, it)
+                                }
+                                canvas.restore()
+
+                                val baos = ByteArrayOutputStream(64 * 1024)
+                                bmp.compress(Bitmap.CompressFormat.JPEG, jpegQuality, baos)
+                                bmp.recycle()
+                                writer.writePage(
+                                    pageIndex = idx,
+                                    pageWidthPt = w,
+                                    pageHeightPt = h,
+                                    imageWidthPx = bmpW,
+                                    imageHeightPx = bmpH,
+                                    jpegBytes = baos.toByteArray()
+                                )
                             }
-                            pageNumbers?.takeIf { it.enabled || it.headerText.isNotBlank() }?.let {
-                                drawHeaderFooter(canvas, w.toFloat(), h.toFloat(), idx + 1, count, it)
-                            }
-                            pdf.finishPage(outPage)
                         }
                     }
-                    tmpFile.parentFile?.mkdirs()
-                    FileOutputStream(tmpFile).use { pdf.writeTo(it) }
-                    pdf.close()
                 }
             }
             if (tmpFile.exists()) {
-                tmpFile.copyTo(outputFile, overwrite = true)
-                tmpFile.delete()
+                outputFile.parentFile?.mkdirs()
+                if (!tmpFile.renameTo(outputFile)) {
+                    tmpFile.copyTo(outputFile, overwrite = true)
+                    tmpFile.delete()
+                }
             }
             true
         }.getOrDefault(false)
@@ -534,31 +569,41 @@ object PdfEngine {
     ): Boolean = withContext(Dispatchers.IO) {
         if (!sourceFile.exists()) return@withContext false
         runCatching {
+            val tmpFile = File(outputFile.parentFile, "${outputFile.name}.tmp")
+            tmpFile.parentFile?.mkdirs()
             ParcelFileDescriptor.open(sourceFile, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
                 PdfRenderer(fd).use { renderer ->
-                    val pdf = PdfDocument()
-                    for (i in 0 until renderer.pageCount) {
-                        renderer.openPage(i).use { src ->
-                            val bw = (src.width * preset.dpiScale).toInt().coerceIn(120, 1400)
-                            val bh = (src.height * preset.dpiScale).toInt().coerceIn(160, 1900)
-                            val raw = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-                            raw.eraseColor(Color.WHITE)
-                            src.render(raw, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                            val baos = ByteArrayOutputStream()
-                            raw.compress(Bitmap.CompressFormat.JPEG, preset.jpegQuality, baos)
-                            raw.recycle()
-                            val bytes = baos.toByteArray()
-                            val compressed = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                            val info = PdfDocument.PageInfo.Builder(src.width, src.height, i + 1).create()
-                            val out = pdf.startPage(info)
-                            out.canvas.drawBitmap(compressed, null, Rect(0, 0, src.width, src.height), Paint(Paint.FILTER_BITMAP_FLAG))
-                            pdf.finishPage(out)
-                            compressed.recycle()
+                    val count = renderer.pageCount
+                    if (count <= 0) return@withContext false
+                    FastJpegPdfWriter(tmpFile, count).use { writer ->
+                        for (i in 0 until count) {
+                            renderer.openPage(i).use { src ->
+                                val bw = (src.width * preset.dpiScale).toInt().coerceIn(120, 1280)
+                                val bh = (src.height * preset.dpiScale).toInt().coerceIn(160, 1760)
+                                val raw = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+                                raw.eraseColor(Color.WHITE)
+                                src.render(raw, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                val baos = ByteArrayOutputStream(48 * 1024)
+                                raw.compress(Bitmap.CompressFormat.JPEG, preset.jpegQuality, baos)
+                                raw.recycle()
+                                writer.writePage(
+                                    pageIndex = i,
+                                    pageWidthPt = src.width,
+                                    pageHeightPt = src.height,
+                                    imageWidthPx = bw,
+                                    imageHeightPx = bh,
+                                    jpegBytes = baos.toByteArray()
+                                )
+                            }
                         }
                     }
-                    outputFile.parentFile?.mkdirs()
-                    FileOutputStream(outputFile).use { pdf.writeTo(it) }
-                    pdf.close()
+                }
+            }
+            if (tmpFile.exists()) {
+                outputFile.parentFile?.mkdirs()
+                if (!tmpFile.renameTo(outputFile)) {
+                    tmpFile.copyTo(outputFile, overwrite = true)
+                    tmpFile.delete()
                 }
             }
             true
@@ -975,10 +1020,114 @@ object PdfEngine {
                     canvas.drawLine(cx, cy + r * 0.34f * scale, cx, cy + r * 0.56f * scale, strokeMic)
                     canvas.drawLine(cx - r * 0.24f * scale, cy + r * 0.56f * scale, cx + r * 0.24f * scale, cy + r * 0.56f * scale, strokeMic)
                 }
-                // Interactive attachment badges remain editable inside FolioPDF
+                // Interactive attachment badges remain editable inside TalGol PDF
                 AnnotationType.ATTACHMENT -> Unit
             }
         }
+    }
+
+    /**
+     * Streaming pure-Kotlin PDF 1.4 writer embedding pages as native /DCTDecode JPEG XObjects.
+     * Much faster and dramatically smaller than Android's PdfDocument uncompressed bitmap stream.
+     */
+    private class FastJpegPdfWriter(outputFile: File, private val totalPages: Int) : java.io.Closeable {
+        private val out = CountingOutputStream(BufferedOutputStream(FileOutputStream(outputFile), 64 * 1024))
+        private val maxObjId = 2 + totalPages * 3
+        private val offsets = LongArray(maxObjId + 1)
+
+        init {
+            writeAscii("%PDF-1.4\n")
+            out.write(byteArrayOf('%'.code.toByte(), 0xE2.toByte(), 0xE3.toByte(), 0xCF.toByte(), 0xD3.toByte(), '\n'.code.toByte()))
+            offsets[1] = out.bytesWritten
+            writeAscii("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+
+            val kids = buildString {
+                for (i in 0 until totalPages) {
+                    if (i > 0) append(' ')
+                    append(3 + i * 3).append(" 0 R")
+                }
+            }
+            offsets[2] = out.bytesWritten
+            writeAscii("2 0 obj\n<< /Type /Pages /Kids [ $kids ] /Count $totalPages >>\nendobj\n")
+        }
+
+        fun writePage(
+            pageIndex: Int,
+            pageWidthPt: Int,
+            pageHeightPt: Int,
+            imageWidthPx: Int,
+            imageHeightPx: Int,
+            jpegBytes: ByteArray
+        ) {
+            val pageObj = 3 + pageIndex * 3
+            val imgObj = 4 + pageIndex * 3
+            val contentObj = 5 + pageIndex * 3
+
+            offsets[pageObj] = out.bytesWritten
+            writeAscii(
+                "$pageObj 0 obj\n" +
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $pageWidthPt $pageHeightPt] " +
+                    "/Resources << /XObject << /Im0 $imgObj 0 R >> >> " +
+                    "/Contents $contentObj 0 R >>\nendobj\n"
+            )
+
+            offsets[imgObj] = out.bytesWritten
+            writeAscii(
+                "$imgObj 0 obj\n" +
+                    "<< /Type /XObject /Subtype /Image /Width $imageWidthPx /Height $imageHeightPx " +
+                    "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.size} >>\nstream\n"
+            )
+            out.write(jpegBytes)
+            writeAscii("\nendstream\nendobj\n")
+
+            val cmd = "q $pageWidthPt 0 0 $pageHeightPt 0 0 cm /Im0 Do Q".toByteArray(Charsets.US_ASCII)
+            offsets[contentObj] = out.bytesWritten
+            writeAscii("$contentObj 0 obj\n<< /Length ${cmd.size} >>\nstream\n")
+            out.write(cmd)
+            writeAscii("\nendstream\nendobj\n")
+        }
+
+        override fun close() {
+            val xrefStart = out.bytesWritten
+            writeAscii("xref\n0 ${maxObjId + 1}\n")
+            writeAscii("0000000000 65535 f \n")
+            for (id in 1..maxObjId) {
+                writeAscii(String.format(Locale.US, "%010d 00000 n \n", offsets[id]))
+            }
+            writeAscii(
+                "trailer\n<< /Size ${maxObjId + 1} /Root 1 0 R >>\n" +
+                    "startxref\n$xrefStart\n%%EOF\n"
+            )
+            out.flush()
+            out.close()
+        }
+
+        private fun writeAscii(text: String) {
+            out.write(text.toByteArray(Charsets.US_ASCII))
+        }
+    }
+
+    private class CountingOutputStream(private val delegate: OutputStream) : OutputStream() {
+        var bytesWritten: Long = 0L
+            private set
+
+        override fun write(b: Int) {
+            delegate.write(b)
+            bytesWritten++
+        }
+
+        override fun write(b: ByteArray) {
+            delegate.write(b)
+            bytesWritten += b.size
+        }
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            delegate.write(b, off, len)
+            bytesWritten += len
+        }
+
+        override fun flush() = delegate.flush()
+        override fun close() = delegate.close()
     }
 
     private fun decodeScaledBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? {

@@ -386,7 +386,7 @@ fun SettingsScreen(
                                 Text(
                                     text = localized(
                                         lang,
-                                        "Protects locked PDFs inside FolioPDF using salted SHA-256.",
+                                        "Protects locked PDFs inside TalGol PDF using salted SHA-256.",
                                         "লক করা PDF গুলো অ্যাপের ভেতরে নিরাপদ রাখে।"
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
@@ -444,7 +444,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("FolioPDF Studio v1.0", style = MaterialTheme.typography.titleSmall)
+                        Text("TalGol PDF v1.0", style = MaterialTheme.typography.titleSmall)
                         Text(
                             "Full-featured local PDF reader, editor, annotator, organizer, signer, redactor, compressor, and Gemini AI assistant. Zero third-party ads or subscriptions.",
                             style = MaterialTheme.typography.bodySmall,
