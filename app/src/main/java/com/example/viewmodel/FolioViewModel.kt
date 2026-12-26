@@ -98,7 +98,13 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
             _isBusy.value = false
             refreshStorageStats()
             if (doc != null) {
-                _events.emit("Imported \"${doc.title}\" (${doc.pageCount} pages)")
+                val hasRestoredEdits = doc.annotationsJson.isNotBlank() && doc.annotationsJson != "{}"
+                val msg = if (hasRestoredEdits) {
+                    "Opened \"${doc.title}\" with all edits & media"
+                } else {
+                    "Imported \"${doc.title}\" (${doc.pageCount} pages)"
+                }
+                _events.emit(msg)
                 onOpened(doc)
             } else {
                 _events.emit("Could not read PDF file. Ensure it is a valid, unencrypted PDF.")
@@ -287,6 +293,61 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveBookmarks(docId: String, bookmarks: Set<Int>) {
         viewModelScope.launch { repository.saveBookmarks(docId, bookmarks) }
+    }
+
+    fun saveAndEmbedDocument(
+        docId: String,
+        annotations: Map<Int, List<PdfAnnotation>>,
+        bookmarks: Set<Int>,
+        onDone: (PdfDocumentEntity?) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val updated = repository.saveAndEmbedDocument(docId, annotations, bookmarks)
+            _isBusy.value = false
+            refreshStorageStats()
+            if (updated != null) {
+                _events.emit("Saved with all edits & media")
+            } else {
+                _events.emit("Could not embed edits into PDF.")
+            }
+            onDone(updated)
+        }
+    }
+
+    fun saveAndShareDocument(
+        docId: String,
+        annotations: Map<Int, List<PdfAnnotation>>,
+        bookmarks: Set<Int>,
+        onReadyToShare: (PdfDocumentEntity) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val updated = repository.saveAndEmbedDocument(docId, annotations, bookmarks)
+            _isBusy.value = false
+            refreshStorageStats()
+            if (updated != null) {
+                onReadyToShare(updated)
+            } else {
+                _events.emit("Failed to prepare PDF for sharing.")
+            }
+        }
+    }
+
+    fun prepareAndShareDocument(
+        docId: String,
+        onReadyToShare: (PdfDocumentEntity) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val updated = repository.prepareBundleForShare(docId)
+            _isBusy.value = false
+            if (updated != null) {
+                onReadyToShare(updated)
+            } else {
+                _events.emit("Failed to prepare PDF for sharing.")
+            }
+        }
     }
 
     fun applyOrganization(docId: String, ops: List<PageOperation>, onDone: (PdfDocumentEntity) -> Unit) {

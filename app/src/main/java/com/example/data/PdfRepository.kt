@@ -16,6 +16,7 @@ import com.example.model.PageTemplate
 import com.example.model.PdfAnnotation
 import com.example.model.WatermarkConfig
 import com.example.pdf.AnnotationSerializer
+import com.example.pdf.PdfBundleCodec
 import com.example.pdf.PdfEngine
 import com.example.pdf.SamplePdfFactory
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +79,16 @@ class PdfRepository(
                 outFile.delete()
                 return@withContext null
             }
+            // Restore all editable annotations, bookmarks, voice audio, images, video & fonts embedded in the PDF
+            val extracted = PdfBundleCodec.extractBundleFromPdf(context, outFile, id)
+            val annotationsJson = extracted?.annotationsMap
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { AnnotationSerializer.encodeAnnotationsMap(it) }
+                .orEmpty()
+            val bookmarksJson = extracted?.bookmarks
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { AnnotationSerializer.encodeBookmarks(it) }
+                .orEmpty()
             val thumb = PdfEngine.generateThumbnail(context, outFile, id)
             val entity = PdfDocumentEntity(
                 id = id,
@@ -85,7 +96,9 @@ class PdfRepository(
                 filePath = outFile.absolutePath,
                 pageCount = pageCount,
                 fileSizeBytes = outFile.length(),
-                thumbnailPath = thumb
+                thumbnailPath = thumb,
+                annotationsJson = annotationsJson,
+                bookmarksJson = bookmarksJson
             )
             documentDao.upsert(entity)
             entity
@@ -177,6 +190,61 @@ class PdfRepository(
         documentDao.updateBookmarks(docId, AnnotationSerializer.encodeBookmarks(bookmarks))
     }
 
+    /**
+     * Fast non-destructive save: persists editable annotations & bookmarks in Room
+     * AND embeds the full self-contained bundle (including audio, video, images & fonts)
+     * directly inside the PDF file without re-rendering any pages or losing quality.
+     */
+    suspend fun saveAndEmbedDocument(
+        docId: String,
+        annotations: Map<Int, List<PdfAnnotation>>,
+        bookmarks: Set<Int>
+    ): PdfDocumentEntity? = withContext(Dispatchers.IO) {
+        val doc = documentDao.getDocumentById(docId) ?: return@withContext null
+        val annotationsJson = AnnotationSerializer.encodeAnnotationsMap(annotations)
+        val bookmarksJson = AnnotationSerializer.encodeBookmarks(bookmarks)
+        val pdfFile = File(doc.filePath)
+        val embedded = PdfBundleCodec.embedBundleInPdf(
+            context = context,
+            sourceFile = pdfFile,
+            outputFile = pdfFile,
+            annotationsMap = annotations,
+            bookmarks = bookmarks
+        )
+        val updated = doc.copy(
+            annotationsJson = annotationsJson,
+            bookmarksJson = bookmarksJson,
+            fileSizeBytes = if (embedded && pdfFile.exists()) pdfFile.length() else doc.fileSizeBytes
+        )
+        documentDao.upsert(updated)
+        updated
+    }
+
+    /**
+     * Ensures the PDF file on disk contains the latest Room annotations, bookmarks,
+     * and embedded media before sharing externally.
+     */
+    suspend fun prepareBundleForShare(docId: String): PdfDocumentEntity? = withContext(Dispatchers.IO) {
+        val doc = documentDao.getDocumentById(docId) ?: return@withContext null
+        val annotations = AnnotationSerializer.decodeAnnotationsMap(doc.annotationsJson)
+        val bookmarks = AnnotationSerializer.decodeBookmarks(doc.bookmarksJson)
+        val pdfFile = File(doc.filePath)
+        if (!pdfFile.exists()) return@withContext null
+        if (annotations.isNotEmpty() || bookmarks.isNotEmpty()) {
+            PdfBundleCodec.embedBundleInPdf(
+                context = context,
+                sourceFile = pdfFile,
+                outputFile = pdfFile,
+                annotationsMap = annotations,
+                bookmarks = bookmarks
+            )
+            val updated = doc.copy(fileSizeBytes = pdfFile.length())
+            documentDao.upsert(updated)
+            return@withContext updated
+        }
+        doc
+    }
+
     suspend fun flattenDocument(
         docId: String,
         annotations: Map<Int, List<PdfAnnotation>>,
@@ -212,6 +280,17 @@ class PdfRepository(
         }
         if (!PdfEngine.flattenAndSavePdf(srcFile, outFile, annotationsToBurn, watermark, pageNumbers)) {
             return@withContext null
+        }
+        // Keep any remaining interactive notes/voice/attachments & bookmarks embedded inside the flattened PDF too
+        val bookmarks = AnnotationSerializer.decodeBookmarks(doc.bookmarksJson)
+        if (preservedInteractiveNotes.isNotEmpty() || bookmarks.isNotEmpty()) {
+            PdfBundleCodec.embedBundleInPdf(
+                context = context,
+                sourceFile = outFile,
+                outputFile = outFile,
+                annotationsMap = preservedInteractiveNotes,
+                bookmarks = bookmarks
+            )
         }
         val thumb = PdfEngine.generateThumbnail(context, outFile, targetId)
         val pages = PdfEngine.getPageCount(outFile)
@@ -345,6 +424,7 @@ class PdfRepository(
         val doc = documentDao.getDocumentById(docId)
         doc?.filePath?.let { File(it).delete() }
         doc?.thumbnailPath?.let { File(it).delete() }
+        PdfBundleCodec.deleteMediaForDoc(context, docId)
         documentDao.deleteById(docId)
     }
 
@@ -393,7 +473,9 @@ class PdfRepository(
     fun calculateTotalStorageBytes(): Long {
         val docs = docsDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
         val exports = exportsDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-        return docs + exports
+        val media = File(context.filesDir, "talgol_media").takeIf { it.exists() }
+            ?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+        return docs + exports + media
     }
 
     fun clearThumbnailCache(): Long {

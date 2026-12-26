@@ -94,6 +94,8 @@ import com.example.viewmodel.FolioViewModel
 import java.io.File
 
 class MainActivity : ComponentActivity() {
+    private var pendingIncomingPdfUri by mutableStateOf<Uri?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -102,10 +104,36 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
 
-        val incomingPdfUri: Uri? = if (intent?.action == Intent.ACTION_VIEW) intent.data else null
+        pendingIncomingPdfUri = extractPdfUriFromIntent(intent)
 
         setContent {
-            FolioAppRoot(incomingPdfUri = incomingPdfUri)
+            FolioAppRoot(
+                incomingPdfUri = pendingIncomingPdfUri,
+                onConsumeIncomingPdf = { pendingIncomingPdfUri = null }
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractPdfUriFromIntent(intent)?.let { pendingIncomingPdfUri = it }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractPdfUriFromIntent(intent: Intent?): Uri? {
+        if (intent == null) return null
+        return when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            Intent.ACTION_SEND -> {
+                val extraUri = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                extraUri ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            }
+            else -> null
         }
     }
 }
@@ -129,7 +157,10 @@ private sealed interface AppScreen {
 }
 
 @Composable
-private fun FolioAppRoot(incomingPdfUri: Uri?) {
+private fun FolioAppRoot(
+    incomingPdfUri: Uri?,
+    onConsumeIncomingPdf: () -> Unit = {}
+) {
     val folioVm: FolioViewModel = viewModel()
     val aiVm: AiAssistantViewModel = viewModel()
     val context = LocalContext.current
@@ -177,9 +208,10 @@ private fun FolioAppRoot(incomingPdfUri: Uri?) {
         }
     }
 
-    // Handle external PDF open intent
+    // Handle external PDF open / share-to-app intent
     LaunchedEffect(incomingPdfUri) {
         if (incomingPdfUri != null) {
+            onConsumeIncomingPdf()
             folioVm.importPdf(incomingPdfUri) { doc ->
                 currentScreen = AppScreen.Editor(doc.id)
             }
@@ -335,6 +367,9 @@ private fun FolioAppRoot(incomingPdfUri: Uri?) {
                                 onBack = { currentScreen = AppScreen.Home },
                                 onSaveDraftAnnotations = { folioVm.saveDraftAnnotations(doc.id, it) },
                                 onSaveBookmarks = { folioVm.saveBookmarks(doc.id, it) },
+                                onSaveAndEmbed = { anns, bms ->
+                                    folioVm.saveAndEmbedDocument(doc.id, anns, bms)
+                                },
                                 onFlattenSave = { anns, copy ->
                                     folioVm.flattenEditorDocument(doc.id, anns, copy) { saved ->
                                         if (copy) currentScreen = AppScreen.Editor(saved.id)
@@ -349,8 +384,10 @@ private fun FolioAppRoot(incomingPdfUri: Uri?) {
                                     currentTab = HomeTab.AI
                                     currentScreen = AppScreen.Home
                                 },
-                                onShare = {
-                                    PdfShareAndPrint.shareFile(context, File(doc.filePath), chooserTitle = "Share ${doc.title}")
+                                onShare = { anns, bms ->
+                                    folioVm.saveAndShareDocument(doc.id, anns, bms) { updated ->
+                                        PdfShareAndPrint.shareFile(context, File(updated.filePath), chooserTitle = "Share ${updated.title}")
+                                    }
                                 },
                                 onPrint = {
                                     PdfShareAndPrint.printPdf(context, File(doc.filePath), doc.title)
@@ -474,7 +511,9 @@ private fun FolioAppRoot(incomingPdfUri: Uri?) {
                                                 onRenameDoc = { doc, name -> folioVm.renameDocument(doc.id, name) },
                                                 onDuplicateDoc = { folioVm.duplicateDocument(it.id) },
                                                 onShareDoc = { doc ->
-                                                    PdfShareAndPrint.shareFile(context, File(doc.filePath), chooserTitle = "Share ${doc.title}")
+                                                    folioVm.prepareAndShareDocument(doc.id) { updated ->
+                                                        PdfShareAndPrint.shareFile(context, File(updated.filePath), chooserTitle = "Share ${updated.title}")
+                                                    }
                                                 },
                                                 onPrintDoc = { doc ->
                                                     PdfShareAndPrint.printPdf(context, File(doc.filePath), doc.title)

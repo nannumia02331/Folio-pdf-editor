@@ -224,12 +224,13 @@ fun PdfEditorScreen(
     onBack: () -> Unit,
     onSaveDraftAnnotations: (Map<Int, List<PdfAnnotation>>) -> Unit,
     onSaveBookmarks: (Set<Int>) -> Unit,
+    onSaveAndEmbed: (Map<Int, List<PdfAnnotation>>, Set<Int>) -> Unit = { _, _ -> },
     onFlattenSave: (Map<Int, List<PdfAnnotation>>, saveAsCopy: Boolean) -> Unit,
     onOpenOrganize: () -> Unit,
     onOpenWatermark: () -> Unit,
     onOpenCompress: () -> Unit,
     onOpenAi: (pageIndex: Int) -> Unit,
-    onShare: () -> Unit,
+    onShare: (Map<Int, List<PdfAnnotation>>, Set<Int>) -> Unit,
     onPrint: () -> Unit,
     onSaveDrawnSignature: (String, List<List<NormalizedPoint>>, Long) -> Unit,
     onSaveTypedSignature: (String, String, Long) -> Unit,
@@ -244,7 +245,7 @@ fun PdfEditorScreen(
         initialPage.coerceIn(0, (doc.pageCount - 1).coerceAtLeast(0))
     }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialSafePage)
-    val pageBitmaps = remember(doc.filePath, doc.fileSizeBytes) { mutableStateMapOf<Int, Bitmap>() }
+    val pageBitmaps = remember(doc.id, doc.filePath) { mutableStateMapOf<Int, Bitmap>() }
     val pageSizesPx = remember(doc.id) { mutableStateMapOf<Int, IntSize>() }
     var defaultPageAspect by remember(doc.id) { mutableFloatStateOf(0.707f) }
 
@@ -270,10 +271,14 @@ fun PdfEditorScreen(
     }
     var lastFileSizeSynced by remember(doc.id) { mutableStateOf(doc.fileSizeBytes) }
     LaunchedEffect(doc.id, doc.fileSizeBytes) {
-        // Only resync from Room after an in-place flatten save changes the PDF file size
         if (doc.fileSizeBytes != lastFileSizeSynced) {
             lastFileSizeSynced = doc.fileSizeBytes
-            annotationsMap = AnnotationSerializer.decodeAnnotationsMap(doc.annotationsJson)
+            val localEncoded = AnnotationSerializer.encodeAnnotationsMap(annotationsMap)
+            // Only resync & refresh rendered pages when an in-place Flatten Save actually burned annotations
+            if (doc.annotationsJson != localEncoded) {
+                annotationsMap = AnnotationSerializer.decodeAnnotationsMap(doc.annotationsJson)
+                pageBitmaps.clear()
+            }
         }
     }
     var bookmarks by remember(doc.id, doc.bookmarksJson) {
@@ -609,7 +614,10 @@ fun PdfEditorScreen(
                             DropdownMenuItem(
                                 text = { Text("Share PDF") },
                                 leadingIcon = { Icon(Icons.Outlined.Share, null) },
-                                onClick = { showMenu = false; onShare() }
+                                onClick = {
+                                    showMenu = false
+                                    onShare(snapshotMap(annotationsMap), bookmarks)
+                                }
                             )
                             DropdownMenuItem(
                                 text = { Text("Print PDF") },
@@ -1812,10 +1820,8 @@ fun PdfEditorScreen(
                 Button(
                     onClick = {
                         showSaveDialog = false
-                        onSaveDraftAnnotations(snapshotMap(annotationsMap))
-                        onSaveBookmarks(bookmarks)
+                        onSaveAndEmbed(snapshotMap(annotationsMap), bookmarks)
                         hasUnsavedFlattens = false
-                        Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
                     },
                     modifier = Modifier.testTag("confirm_save_button")
                 ) { Text("Save") }
