@@ -157,6 +157,7 @@ data class PdfAnnotation(
     val textBorderEnabled: Boolean = false,
     val textBorderColorArgb: Long = 0xFF161D29L,
     val textFillColorArgb: Long = 0xFFFFEB3BL,
+    val stampImagePath: String = "",
     val timestamp: Long = System.currentTimeMillis()
 )
 
@@ -191,6 +192,144 @@ val AvailableStamps = listOf(
     "URGENT" to 0xFFE05219L,
     "✓" to 0xFF1E7E63L,
     "✘" to 0xFFC62828L,
+)
+
+data class CustomStampItem(
+    val id: String,
+    val label: String,
+    val text: String = "",
+    val colorArgb: Long = 0xFF1E7E63L,
+    val isImage: Boolean = false,
+    val imagePath: String = "",
+    val opacity: Float = 1f
+)
+
+val DefaultCustomStamps: List<CustomStampItem> = AvailableStamps.mapIndexed { idx, (text, color) ->
+    CustomStampItem(
+        id = "builtin_stamp_$idx",
+        label = text,
+        text = text,
+        colorArgb = color,
+        isImage = false,
+        imagePath = "",
+        opacity = 1f
+    )
+}
+
+data class NoteBoxStyle(
+    val id: String,
+    val name: String,
+    val bgColorArgb: Long = 0xFFFFF8EEL,
+    val bgEndColorArgb: Long = 0xFFFFEED6L,
+    val borderColorArgb: Long = 0xFFE05219L,
+    val borderWidthDp: Float = 1.6f,
+    val cornerRadiusDp: Float = 20f,
+    val textColorArgb: Long = 0xFF1F242DL,
+    val opacity: Float = 1f,
+    val showAccentBar: Boolean = true,
+    val showShadow: Boolean = true,
+    val isBuiltIn: Boolean = false
+)
+
+val DefaultNoteBoxStyles: List<NoteBoxStyle> = listOf(
+    NoteBoxStyle(
+        id = "preset_parchment",
+        name = "Warm Parchment",
+        bgColorArgb = 0xFFFFFAF0L,
+        bgEndColorArgb = 0xFFFFEFD8L,
+        borderColorArgb = 0xFFE05219L,
+        borderWidthDp = 1.6f,
+        cornerRadiusDp = 20f,
+        textColorArgb = 0xFF231F1AL,
+        opacity = 1f,
+        showAccentBar = true,
+        showShadow = true,
+        isBuiltIn = true
+    ),
+    NoteBoxStyle(
+        id = "preset_coral",
+        name = "Coral Sunset",
+        bgColorArgb = 0xFFFFF1ECL,
+        bgEndColorArgb = 0xFFFFE0D1L,
+        borderColorArgb = 0xFFE05219L,
+        borderWidthDp = 1.8f,
+        cornerRadiusDp = 22f,
+        textColorArgb = 0xFF2D160EL,
+        opacity = 1f,
+        showAccentBar = true,
+        showShadow = true,
+        isBuiltIn = true
+    ),
+    NoteBoxStyle(
+        id = "preset_emerald",
+        name = "Emerald Glass",
+        bgColorArgb = 0xFFECFBF5L,
+        bgEndColorArgb = 0xFFD5F5E7L,
+        borderColorArgb = 0xFF1E7E63L,
+        borderWidthDp = 1.5f,
+        cornerRadiusDp = 18f,
+        textColorArgb = 0xFF0E2C23L,
+        opacity = 0.96f,
+        showAccentBar = true,
+        showShadow = true,
+        isBuiltIn = true
+    ),
+    NoteBoxStyle(
+        id = "preset_midnight",
+        name = "Midnight Gold",
+        bgColorArgb = 0xFF1A202CL,
+        bgEndColorArgb = 0xFF111620L,
+        borderColorArgb = 0xFFFFB300L,
+        borderWidthDp = 1.6f,
+        cornerRadiusDp = 20f,
+        textColorArgb = 0xFFF7F1E3L,
+        opacity = 0.98f,
+        showAccentBar = true,
+        showShadow = true,
+        isBuiltIn = true
+    ),
+    NoteBoxStyle(
+        id = "preset_ocean",
+        name = "Ocean Breeze",
+        bgColorArgb = 0xFFEEF6FFL,
+        bgEndColorArgb = 0xFFD9EAFFL,
+        borderColorArgb = 0xFF2D5BD6L,
+        borderWidthDp = 1.5f,
+        cornerRadiusDp = 24f,
+        textColorArgb = 0xFF102145L,
+        opacity = 0.97f,
+        showAccentBar = true,
+        showShadow = true,
+        isBuiltIn = true
+    ),
+    NoteBoxStyle(
+        id = "preset_rose",
+        name = "Rose Velvet",
+        bgColorArgb = 0xFFFFF0F5L,
+        bgEndColorArgb = 0xFFFCE0EBL,
+        borderColorArgb = 0xFFD81B60L,
+        borderWidthDp = 1.5f,
+        cornerRadiusDp = 22f,
+        textColorArgb = 0xFF3A1021L,
+        opacity = 0.97f,
+        showAccentBar = true,
+        showShadow = true,
+        isBuiltIn = true
+    ),
+    NoteBoxStyle(
+        id = "preset_minimal",
+        name = "Crisp Minimal",
+        bgColorArgb = 0xFFFFFFFFL,
+        bgEndColorArgb = 0xFFF6F7F9L,
+        borderColorArgb = 0xFFB8C0CCL,
+        borderWidthDp = 1.1f,
+        cornerRadiusDp = 12f,
+        textColorArgb = 0xFF161D29L,
+        opacity = 1f,
+        showAccentBar = false,
+        showShadow = false,
+        isBuiltIn = true
+    )
 )
 
 val AttachmentBadgeColors = listOf(

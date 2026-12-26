@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Folder
@@ -38,7 +40,9 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -49,6 +53,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +76,7 @@ import com.example.ai.AiAssistantViewModel
 import com.example.ai.configureAppCheck
 import com.example.data.local.PdfDocumentEntity
 import com.example.model.AppLanguage
+import com.example.model.DefaultNoteBoxStyles
 import com.example.model.EditorTool
 import com.example.model.ThemeMode
 import com.example.model.localized
@@ -154,8 +160,10 @@ private sealed interface AppScreen {
     data object Home : AppScreen
     data class Editor(val docId: String, val initialTool: EditorTool = EditorTool.VIEW) : AppScreen
     data class Organize(val docId: String) : AppScreen
+    data class Settings(val returnToDocId: String? = null) : AppScreen
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FolioAppRoot(
     incomingPdfUri: Uri?,
@@ -395,9 +403,82 @@ private fun FolioAppRoot(
                                 onSaveDrawnSignature = { l, s, c -> folioVm.saveDrawnSignature(l, s, c) },
                                 onSaveTypedSignature = { l, t, c -> folioVm.saveTypedSignature(l, t, c) },
                                 initialPage = prefs.lastReadPages[doc.id] ?: 0,
-                                onSaveLastReadPage = { pageIdx -> folioVm.setLastReadPage(doc.id, pageIdx) }
+                                onSaveLastReadPage = { pageIdx -> folioVm.setLastReadPage(doc.id, pageIdx) },
+                                stamps = prefs.stamps,
+                                activeNoteBoxStyle = prefs.noteBoxStyles.firstOrNull { it.id == prefs.activeNoteBoxStyleId }
+                                    ?: prefs.noteBoxStyles.firstOrNull()
+                                    ?: DefaultNoteBoxStyles.first(),
+                                onAddStamp = folioVm::addCustomStamp,
+                                onDeleteStamp = folioVm::deleteCustomStamp,
+                                onOpenSettings = { currentScreen = AppScreen.Settings(returnToDocId = doc.id) }
                             )
                             }
+                        }
+                    }
+
+                    is AppScreen.Settings -> {
+                        val navigateBackFromSettings = {
+                            val targetId = screen.returnToDocId
+                            currentScreen = if (targetId != null && documents.any { it.id == targetId }) {
+                                AppScreen.Editor(targetId)
+                            } else {
+                                AppScreen.Home
+                            }
+                        }
+                        BackHandler(onBack = navigateBackFromSettings)
+                        Scaffold(
+                            snackbarHost = { SnackbarHost(snackbarHostState) },
+                            topBar = {
+                                TopAppBar(
+                                    title = {
+                                        Text(localized(prefs.language, "Settings", "সেটিংস"))
+                                    },
+                                    navigationIcon = {
+                                        IconButton(
+                                            onClick = navigateBackFromSettings,
+                                            modifier = Modifier.testTag("settings_back_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                                contentDescription = "Back"
+                                            )
+                                        }
+                                    }
+                                )
+                            }
+                        ) { innerPadding ->
+                            SettingsScreen(
+                                preferences = prefs,
+                                signatures = signatures,
+                                storageBytes = storageBytes,
+                                onSetThemeMode = folioVm::setThemeMode,
+                                onSetLanguage = folioVm::setLanguage,
+                                onSetReadingTheme = folioVm::setDefaultReadingTheme,
+                                onSetCompression = folioVm::setDefaultCompression,
+                                onSetCommentIcon = folioVm::setDefaultCommentIcon,
+                                onSetCommentColor = folioVm::setDefaultCommentColor,
+                                onSetCommentSize = folioVm::setDefaultCommentSizeRatio,
+                                onSetCommentShowCircle = folioVm::setDefaultCommentShowCircle,
+                                onSetVoiceColor = folioVm::setDefaultVoiceColor,
+                                onSetVoiceSize = folioVm::setDefaultVoiceSizeRatio,
+                                onSetVoiceShowCircle = folioVm::setDefaultVoiceShowCircle,
+                                onSaveDrawnSignature = folioVm::saveDrawnSignature,
+                                onSaveTypedSignature = folioVm::saveTypedSignature,
+                                onDeleteSignature = folioVm::deleteSignature,
+                                onSetPin = folioVm::setPin,
+                                onClearPin = folioVm::clearPin,
+                                onClearThumbCache = folioVm::clearThumbCache,
+                                stamps = prefs.stamps,
+                                noteBoxStyles = prefs.noteBoxStyles,
+                                activeNoteBoxStyleId = prefs.activeNoteBoxStyleId,
+                                onAddStamp = folioVm::addCustomStamp,
+                                onDeleteStamp = folioVm::deleteCustomStamp,
+                                onSaveNoteBoxStyle = folioVm::saveNoteBoxStyle,
+                                onDeleteNoteBoxStyle = folioVm::deleteNoteBoxStyle,
+                                onSelectNoteBoxStyle = folioVm::setActiveNoteBoxStyle,
+                                showHeaderTitle = false,
+                                modifier = Modifier.padding(innerPadding)
+                            )
                         }
                     }
 
@@ -569,7 +650,15 @@ private fun FolioAppRoot(
                                                 onDeleteSignature = folioVm::deleteSignature,
                                                 onSetPin = folioVm::setPin,
                                                 onClearPin = folioVm::clearPin,
-                                                onClearThumbCache = folioVm::clearThumbCache
+                                                onClearThumbCache = folioVm::clearThumbCache,
+                                                stamps = prefs.stamps,
+                                                noteBoxStyles = prefs.noteBoxStyles,
+                                                activeNoteBoxStyleId = prefs.activeNoteBoxStyleId,
+                                                onAddStamp = folioVm::addCustomStamp,
+                                                onDeleteStamp = folioVm::deleteCustomStamp,
+                                                onSaveNoteBoxStyle = folioVm::saveNoteBoxStyle,
+                                                onDeleteNoteBoxStyle = folioVm::deleteNoteBoxStyle,
+                                                onSelectNoteBoxStyle = folioVm::setActiveNoteBoxStyle
                                             )
                                         }
                                     }

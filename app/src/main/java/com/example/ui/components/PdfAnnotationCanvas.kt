@@ -4,12 +4,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -33,6 +36,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 val MovableAnnotationTypes = setOf(
+    AnnotationType.INK,
     AnnotationType.RECTANGLE,
     AnnotationType.CIRCLE,
     AnnotationType.REDACTION,
@@ -186,6 +190,8 @@ fun findMovableAnnotationNear(list: List<PdfAnnotation>, pt: NormalizedPoint): P
     return list.findLast { ann ->
         if (ann.type !in MovableAnnotationTypes) return@findLast false
         when (ann.type) {
+            AnnotationType.INK ->
+                ann.points.any { hypot(it.x - pt.x, it.y - pt.y) < 0.055f }
             AnnotationType.HIGHLIGHT ->
                 if (ann.points.isNotEmpty()) {
                     ann.points.any { hypot(it.x - pt.x, it.y - pt.y) < 0.055f }
@@ -193,12 +199,22 @@ fun findMovableAnnotationNear(list: List<PdfAnnotation>, pt: NormalizedPoint): P
                     distToSegment(pt.x, pt.y, ann.x1, ann.y1, ann.x2, ann.y2) < 0.048f
                 }
             AnnotationType.UNDERLINE, AnnotationType.STRIKETHROUGH, AnnotationType.LINE ->
-                distToSegment(pt.x, pt.y, ann.x1, ann.y1, ann.x2, ann.y2) < 0.045f
+                distToSegment(pt.x, pt.y, ann.x1, ann.y1, ann.x2, ann.y2) < 0.048f
             AnnotationType.ARROW ->
                 isPointNearArrow(ann, pt)
             AnnotationType.RECTANGLE, AnnotationType.CIRCLE, AnnotationType.REDACTION, AnnotationType.SIGNATURE ->
                 isPointNearBoxOrLine(ann, pt)
-            AnnotationType.TEXT_BOX, AnnotationType.STAMP ->
+            AnnotationType.STAMP -> {
+                if (ann.stampImagePath.isNotBlank()) {
+                    val imgW = (ann.fontSizeRatio * 5.2f).coerceIn(0.1f, 0.55f)
+                    val cx = ann.x1 + imgW * 0.45f
+                    val cy = ann.y1 - imgW * 0.35f
+                    hypot(cx - pt.x, cy - pt.y) < max(0.09f, imgW * 0.65f)
+                } else {
+                    hypot(ann.x1 + 0.06f - pt.x, ann.y1 - 0.02f - pt.y) < 0.095f
+                }
+            }
+            AnnotationType.TEXT_BOX ->
                 hypot(ann.x1 + 0.06f - pt.x, ann.y1 - 0.02f - pt.y) < 0.095f
             else -> false
         }
@@ -346,7 +362,8 @@ fun transformAnnotationByGesture(
 fun DrawScope.drawAnnotationPreview(
     ann: PdfAnnotation,
     textMeasurer: TextMeasurer,
-    isSelectedForTransform: Boolean = false
+    isSelectedForTransform: Boolean = false,
+    stampBitmaps: Map<String, ImageBitmap> = emptyMap()
 ) {
     val w = size.width
     val h = size.height
@@ -555,34 +572,50 @@ fun DrawScope.drawAnnotationPreview(
         }
         AnnotationType.STICKY_NOTE -> Unit
         AnnotationType.STAMP -> {
-            val isSymbol = ann.text == "✓" || ann.text == "✘" || ann.text == "✕"
-            val scaleFactor = (ann.fontSizeRatio / 0.032f).coerceIn(0.55f, 3.5f)
-            val basePx = if (isSymbol) w * 0.06f * scaleFactor else max(14f, w * 0.032f * scaleFactor)
-            val measured = textMeasurer.measure(
-                text = ann.text,
-                style = TextStyle(
-                    color = baseColor,
-                    fontSize = (basePx / density).sp,
-                    fontWeight = FontWeight.Bold
+            val imgBmp = if (ann.stampImagePath.isNotBlank()) stampBitmaps[ann.stampImagePath] else null
+            if (imgBmp != null) {
+                val scaleFactor = (ann.fontSizeRatio / 0.032f).coerceIn(0.45f, 3.5f)
+                val targetW = (w * 0.18f * scaleFactor).coerceIn(32f, w * 0.72f)
+                val imgAspect = imgBmp.height.toFloat() / imgBmp.width.coerceAtLeast(1).toFloat()
+                val targetH = targetW * imgAspect
+                val sx = ann.x1 * w
+                val sy = ann.y1 * h - targetH
+                drawImage(
+                    image = imgBmp,
+                    dstOffset = IntOffset(sx.toInt(), sy.toInt()),
+                    dstSize = IntSize(targetW.toInt().coerceAtLeast(1), targetH.toInt().coerceAtLeast(1)),
+                    alpha = ann.alpha.coerceIn(0.1f, 1f)
                 )
-            )
-            val sx = ann.x1 * w
-            val sy = ann.y1 * h - measured.size.height
-            if (!isSymbol) {
-                val pad = 8f
-                drawRect(
-                    color = baseColor.copy(alpha = 0.14f),
-                    topLeft = Offset(sx - pad, sy - pad / 2),
-                    size = Size(measured.size.width + pad * 2, measured.size.height + pad)
+            } else {
+                val isSymbol = ann.text == "✓" || ann.text == "✘" || ann.text == "✕"
+                val scaleFactor = (ann.fontSizeRatio / 0.032f).coerceIn(0.55f, 3.5f)
+                val basePx = if (isSymbol) w * 0.06f * scaleFactor else max(14f, w * 0.032f * scaleFactor)
+                val measured = textMeasurer.measure(
+                    text = ann.text,
+                    style = TextStyle(
+                        color = baseColor,
+                        fontSize = (basePx / density).sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 )
-                drawRect(
-                    color = baseColor,
-                    topLeft = Offset(sx - pad, sy - pad / 2),
-                    size = Size(measured.size.width + pad * 2, measured.size.height + pad),
-                    style = Stroke(width = 3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 4f)))
-                )
+                val sx = ann.x1 * w
+                val sy = ann.y1 * h - measured.size.height
+                if (!isSymbol) {
+                    val pad = 8f
+                    drawRect(
+                        color = baseColor.copy(alpha = 0.14f * ann.alpha),
+                        topLeft = Offset(sx - pad, sy - pad / 2),
+                        size = Size(measured.size.width + pad * 2, measured.size.height + pad)
+                    )
+                    drawRect(
+                        color = baseColor,
+                        topLeft = Offset(sx - pad, sy - pad / 2),
+                        size = Size(measured.size.width + pad * 2, measured.size.height + pad),
+                        style = Stroke(width = 3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 4f)))
+                    )
+                }
+                drawText(measured, topLeft = Offset(sx, sy))
             }
-            drawText(measured, topLeft = Offset(sx, sy))
         }
         AnnotationType.SIGNATURE -> {
             val left = min(ann.x1, ann.x2) * w
@@ -621,7 +654,7 @@ fun DrawScope.drawAnnotationPreview(
     }
 
     if (isSelectedForTransform) {
-        drawSelectionBounds(ann, w, h, textMeasurer)
+        drawSelectionBounds(ann, w, h, textMeasurer, stampBitmaps)
     }
 }
 
@@ -629,7 +662,8 @@ private fun DrawScope.drawSelectionBounds(
     ann: PdfAnnotation,
     w: Float,
     h: Float,
-    textMeasurer: TextMeasurer
+    textMeasurer: TextMeasurer,
+    stampBitmaps: Map<String, ImageBitmap> = emptyMap()
 ) {
     val padPx = 10f
     val minX: Float
@@ -661,17 +695,29 @@ private fun DrawScope.drawSelectionBounds(
             maxY = ann.y1 * h + textSizePx * 0.25f
         }
         ann.type == AnnotationType.STAMP -> {
-            val isSymbol = ann.text == "✓" || ann.text == "✘" || ann.text == "✕"
-            val scaleFactor = (ann.fontSizeRatio / 0.032f).coerceIn(0.55f, 3.5f)
-            val basePx = if (isSymbol) w * 0.06f * scaleFactor else max(14f, w * 0.032f * scaleFactor)
-            val measured = textMeasurer.measure(
-                text = ann.text,
-                style = TextStyle(fontSize = (basePx / density).sp, fontWeight = FontWeight.Bold)
-            )
-            minX = ann.x1 * w - 12f
-            maxX = ann.x1 * w + measured.size.width + 12f
-            minY = ann.y1 * h - measured.size.height - 8f
-            maxY = ann.y1 * h + 8f
+            val imgBmp = if (ann.stampImagePath.isNotBlank()) stampBitmaps[ann.stampImagePath] else null
+            if (imgBmp != null) {
+                val scaleFactor = (ann.fontSizeRatio / 0.032f).coerceIn(0.45f, 3.5f)
+                val targetW = (w * 0.18f * scaleFactor).coerceIn(32f, w * 0.72f)
+                val imgAspect = imgBmp.height.toFloat() / imgBmp.width.coerceAtLeast(1).toFloat()
+                val targetH = targetW * imgAspect
+                minX = ann.x1 * w - 6f
+                maxX = ann.x1 * w + targetW + 6f
+                minY = ann.y1 * h - targetH - 6f
+                maxY = ann.y1 * h + 6f
+            } else {
+                val isSymbol = ann.text == "✓" || ann.text == "✘" || ann.text == "✕"
+                val scaleFactor = (ann.fontSizeRatio / 0.032f).coerceIn(0.55f, 3.5f)
+                val basePx = if (isSymbol) w * 0.06f * scaleFactor else max(14f, w * 0.032f * scaleFactor)
+                val measured = textMeasurer.measure(
+                    text = ann.text,
+                    style = TextStyle(fontSize = (basePx / density).sp, fontWeight = FontWeight.Bold)
+                )
+                minX = ann.x1 * w - 12f
+                maxX = ann.x1 * w + measured.size.width + 12f
+                minY = ann.y1 * h - measured.size.height - 8f
+                maxY = ann.y1 * h + 8f
+            }
         }
         else -> {
             val extraY = if (ann.type == AnnotationType.HIGHLIGHT) max(padPx, ann.strokeWidth * w * 0.55f) else padPx

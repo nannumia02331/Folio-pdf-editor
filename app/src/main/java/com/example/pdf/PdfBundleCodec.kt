@@ -157,11 +157,16 @@ object PdfBundleCodec {
                         registerMediaFile(ann.fontPath, "ttf")
                     } else ann.fontPath
 
+                    val newStampImg = if (ann.stampImagePath.isNotBlank()) {
+                        registerMediaFile(ann.stampImagePath, "png")
+                    } else ann.stampImagePath
+
                     ann.copy(
                         audioPath = newAudio,
                         noteImagePath = newNoteImg,
                         attachmentUriOrPath = newAttUri,
-                        fontPath = newFont
+                        fontPath = newFont,
+                        stampImagePath = newStampImg
                     )
                 }
             }
@@ -363,7 +368,8 @@ object PdfBundleCodec {
                         audioPath = extractedPaths[ann.audioPath] ?: ann.audioPath,
                         noteImagePath = extractedPaths[ann.noteImagePath] ?: ann.noteImagePath,
                         attachmentUriOrPath = extractedPaths[ann.attachmentUriOrPath] ?: ann.attachmentUriOrPath,
-                        fontPath = extractedPaths[ann.fontPath] ?: ann.fontPath
+                        fontPath = extractedPaths[ann.fontPath] ?: ann.fontPath,
+                        stampImagePath = extractedPaths[ann.stampImagePath] ?: ann.stampImagePath
                     )
                 }
             }

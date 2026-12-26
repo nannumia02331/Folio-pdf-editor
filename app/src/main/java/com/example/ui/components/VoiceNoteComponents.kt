@@ -121,12 +121,133 @@ private fun lightenVoice(color: Color, amount: Float = 0.22f): Color = Color(
     alpha = color.alpha
 )
 
+enum class VoicePlaybackState { IDLE, PLAYING, PAUSED }
+
+class InlineVoicePlayerController {
+    var activeNoteId by mutableStateOf<String?>(null)
+        private set
+    var playbackState by mutableStateOf(VoicePlaybackState.IDLE)
+        private set
+
+    private var mediaPlayer: MediaPlayer? = null
+    private var activePath: String = ""
+    private var pausedPosMs: Int = 0
+
+    fun stateFor(noteId: String): VoicePlaybackState =
+        if (activeNoteId == noteId) playbackState else VoicePlaybackState.IDLE
+
+    fun togglePlayPause(note: PdfAnnotation) {
+        if (activeNoteId == note.id) {
+            val mp = mediaPlayer
+            if (mp != null && activePath == note.audioPath) {
+                when (playbackState) {
+                    VoicePlaybackState.PLAYING -> {
+                        runCatching {
+                            pausedPosMs = mp.currentPosition
+                            mp.pause()
+                            playbackState = VoicePlaybackState.PAUSED
+                        }.onFailure {
+                            releaseInternal()
+                        }
+                    }
+                    VoicePlaybackState.PAUSED -> {
+                        runCatching {
+                            if (pausedPosMs > 0) mp.seekTo(pausedPosMs)
+                            mp.start()
+                            playbackState = VoicePlaybackState.PLAYING
+                        }.onFailure {
+                            startFresh(note)
+                        }
+                    }
+                    VoicePlaybackState.IDLE -> startFresh(note)
+                }
+                return
+            }
+        }
+        startFresh(note)
+    }
+
+    fun restartFromStart(note: PdfAnnotation) {
+        val mp = mediaPlayer
+        if (activeNoteId == note.id && mp != null && activePath == note.audioPath) {
+            val restarted = runCatching {
+                pausedPosMs = 0
+                mp.seekTo(0)
+                mp.start()
+                playbackState = VoicePlaybackState.PLAYING
+            }.isSuccess
+            if (restarted) return
+        }
+        startFresh(note)
+    }
+
+    private fun startFresh(note: PdfAnnotation) {
+        releaseInternal()
+        val path = note.audioPath
+        val file = File(path)
+        if (path.isBlank() || !file.exists()) return
+        val noteId = note.id
+        val created = runCatching {
+            MediaPlayer().apply {
+                setDataSource(file.absolutePath)
+                setOnCompletionListener {
+                    if (activeNoteId == noteId) {
+                        pausedPosMs = 0
+                        playbackState = VoicePlaybackState.IDLE
+                    }
+                }
+                setOnErrorListener { _, _, _ ->
+                    if (activeNoteId == noteId) {
+                        releaseInternal()
+                    }
+                    true
+                }
+                prepare()
+                start()
+            }
+        }.getOrNull() ?: return
+
+        mediaPlayer = created
+        activePath = path
+        activeNoteId = noteId
+        pausedPosMs = 0
+        playbackState = VoicePlaybackState.PLAYING
+    }
+
+    private fun releaseInternal() {
+        val mp = mediaPlayer
+        mediaPlayer = null
+        activePath = ""
+        activeNoteId = null
+        pausedPosMs = 0
+        playbackState = VoicePlaybackState.IDLE
+        if (mp != null) {
+            runCatching { if (mp.isPlaying) mp.stop() }
+            runCatching { mp.release() }
+        }
+    }
+
+    fun release() {
+        releaseInternal()
+    }
+}
+
+@Composable
+fun rememberInlineVoicePlayerController(): InlineVoicePlayerController {
+    val controller = remember { InlineVoicePlayerController() }
+    DisposableEffect(controller) {
+        onDispose { controller.release() }
+    }
+    return controller
+}
+
 @Composable
 fun ColorfulVoiceBadge(
     color: Color,
     sizePx: Float,
     showCircle: Boolean = true,
     isTransforming: Boolean = false,
+    playbackState: VoicePlaybackState = VoicePlaybackState.IDLE,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -137,25 +258,43 @@ fun ColorfulVoiceBadge(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "voice_badge_scale"
     )
+    val isPlaying = playbackState == VoicePlaybackState.PLAYING
+    val badgeIcon = when (playbackState) {
+        VoicePlaybackState.PLAYING -> Icons.Filled.Pause
+        VoicePlaybackState.PAUSED -> Icons.Filled.PlayArrow
+        VoicePlaybackState.IDLE -> Icons.Filled.Mic
+    }
+    val pulseScale = if (isPlaying) {
+        val inf = rememberInfiniteTransition(label = "voice_play_pulse")
+        inf.animateFloat(
+            initialValue = 1.0f,
+            targetValue = 1.16f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 650),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "voice_play_pulse_scale"
+        ).value
+    } else 1f
 
     if (showCircle) {
         Box(
             modifier = modifier
-                .scale(scale)
+                .scale(scale * pulseScale)
                 .size(diameterDp)
                 .then(
-                    if (isTransforming) {
+                    if (isTransforming || isPlaying) {
                         Modifier
                             .border(
-                                width = 2.5.dp,
-                                color = color.copy(alpha = 0.9f),
+                                width = if (isPlaying) 2.6.dp else 2.5.dp,
+                                color = if (isPlaying) Color.White.copy(alpha = 0.92f) else color.copy(alpha = 0.9f),
                                 shape = CircleShape
                             )
-                            .padding(3.dp)
+                            .padding(if (isTransforming) 3.dp else 2.dp)
                     } else Modifier
                 )
                 .shadow(
-                    elevation = if (isTransforming) 8.dp else if (color.alpha > 0.7f) 5.dp else 1.dp,
+                    elevation = if (isTransforming || isPlaying) 8.dp else if (color.alpha > 0.7f) 5.dp else 1.dp,
                     shape = CircleShape
                 )
                 .clip(CircleShape)
@@ -168,17 +307,21 @@ fun ColorfulVoiceBadge(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Filled.Mic,
-                contentDescription = "Voice annotation",
+                imageVector = badgeIcon,
+                contentDescription = when (playbackState) {
+                    VoicePlaybackState.PLAYING -> "Pause voice note"
+                    VoicePlaybackState.PAUSED -> "Resume voice note"
+                    VoicePlaybackState.IDLE -> "Play voice note"
+                },
                 tint = Color.White.copy(alpha = color.alpha.coerceIn(0.55f, 1f)),
                 modifier = Modifier.size(diameterDp * 0.54f)
             )
         }
     } else {
-        // Pure colorful mic icon without circle background
+        // Pure colorful mic/play/pause icon without circle background
         Box(
             modifier = modifier
-                .scale(scale)
+                .scale(scale * pulseScale)
                 .size(diameterDp)
                 .then(
                     if (isTransforming) {
@@ -187,12 +330,18 @@ fun ColorfulVoiceBadge(
                             color = color.copy(alpha = 0.85f),
                             shape = RoundedCornerShape(8.dp)
                         )
+                    } else if (isPlaying) {
+                        Modifier.border(
+                            width = 2.dp,
+                            color = color.copy(alpha = 0.7f),
+                            shape = CircleShape
+                        )
                     } else Modifier
                 ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Filled.Mic,
+                imageVector = badgeIcon,
                 contentDescription = null,
                 tint = Color.White.copy(alpha = (color.alpha * 0.75f).coerceIn(0.2f, 0.85f)),
                 modifier = Modifier
@@ -200,8 +349,12 @@ fun ColorfulVoiceBadge(
                     .offset(x = 0.8.dp, y = 0.8.dp)
             )
             Icon(
-                imageVector = Icons.Filled.Mic,
-                contentDescription = "Voice annotation",
+                imageVector = badgeIcon,
+                contentDescription = when (playbackState) {
+                    VoicePlaybackState.PLAYING -> "Pause voice note"
+                    VoicePlaybackState.PAUSED -> "Resume voice note"
+                    VoicePlaybackState.IDLE -> "Play voice note"
+                },
                 tint = color,
                 modifier = Modifier.size(diameterDp * 0.84f)
             )
@@ -215,10 +368,11 @@ fun AudioNoteOverlayLayer(
     pageSizePx: IntSize,
     transformingNoteId: String?,
     onStartTransform: (String) -> Unit,
-    onOpenPlayer: (PdfAnnotation) -> Unit,
     onUpdateNoteTransform: (noteId: String, newX: Float, newY: Float, newSizeRatio: Float) -> Unit,
     modifier: Modifier = Modifier,
-    isTalToolActive: Boolean = false
+    isTalToolActive: Boolean = false,
+    voicePlayer: InlineVoicePlayerController? = null,
+    onOpenPlayer: ((PdfAnnotation) -> Unit)? = null
 ) {
     if (pageSizePx.width <= 1 || pageSizePx.height <= 1) return
     val haptic = LocalHapticFeedback.current
@@ -232,8 +386,11 @@ fun AudioNoteOverlayLayer(
             var localSize by remember(note.id, note.audioSizeRatio) {
                 mutableFloatStateOf(note.audioSizeRatio.coerceIn(0.028f, 0.28f))
             }
+            var lastTapMs by remember(note.id) { mutableLongStateOf(0L) }
             val currentIsTransforming by androidx.compose.runtime.rememberUpdatedState(isTransforming)
             val currentOnStartTransform by androidx.compose.runtime.rememberUpdatedState(onStartTransform)
+            val currentNote by androidx.compose.runtime.rememberUpdatedState(note)
+            val playbackState = voicePlayer?.stateFor(note.id) ?: VoicePlaybackState.IDLE
 
             val diameterPx = (localSize * pageSizePx.width).coerceIn(
                 with(density) { 12.dp.toPx() },
@@ -271,19 +428,30 @@ fun AudioNoteOverlayLayer(
                             }
                         } else Modifier
                     )
-                    .pointerInput(note.id, isTransforming, isTalToolActive) {
+                    .pointerInput(note.id, isTransforming, isTalToolActive, voicePlayer) {
                         detectTapGestures(
                             onTap = {
                                 if (isTalToolActive) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onStartTransform(note.id)
+                                    currentOnStartTransform(note.id)
+                                } else if (voicePlayer != null) {
+                                    val now = System.currentTimeMillis()
+                                    val delta = now - lastTapMs
+                                    lastTapMs = now
+                                    if (delta in 1L..380L) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        lastTapMs = 0L
+                                        voicePlayer.restartFromStart(currentNote)
+                                    } else {
+                                        voicePlayer.togglePlayPause(currentNote)
+                                    }
                                 } else {
-                                    onOpenPlayer(note)
+                                    onOpenPlayer?.invoke(currentNote)
                                 }
                             },
                             onLongPress = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onStartTransform(note.id)
+                                currentOnStartTransform(note.id)
                             }
                         )
                     }
@@ -292,7 +460,8 @@ fun AudioNoteOverlayLayer(
                     color = baseColor,
                     sizePx = diameterPx,
                     showCircle = note.showCircleBackground,
-                    isTransforming = isTransforming
+                    isTransforming = isTransforming,
+                    playbackState = playbackState
                 )
             }
         }

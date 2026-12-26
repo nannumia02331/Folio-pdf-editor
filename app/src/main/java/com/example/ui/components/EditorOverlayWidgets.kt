@@ -1185,11 +1185,13 @@ fun EditShapeDialog(
         isFilled: Boolean,
         fillOpacity: Float,
         cornerRadius: Float
-    ) -> Unit
+    ) -> Unit,
+    previewType: com.example.model.AnnotationType = com.example.model.AnnotationType.RECTANGLE,
+    previewArrowStyle: ArrowStyle = ArrowStyle.STRAIGHT
 ) {
     var chosenColor by remember { mutableStateOf(initialColor) }
     var opacity by remember { mutableFloatStateOf(initialOpacity.coerceIn(0.1f, 1f)) }
-    var strokeRatio by remember { mutableFloatStateOf(initialStrokeRatio.coerceIn(0.001f, 0.024f)) }
+    var strokeRatio by remember { mutableFloatStateOf(initialStrokeRatio.coerceIn(0.001f, 0.04f)) }
     var isFilled by remember { mutableStateOf(initialFilled) }
     var fillOpacity by remember { mutableFloatStateOf(initialFillOpacity.coerceIn(0.05f, 1f)) }
     var cornerRadius by remember { mutableFloatStateOf(initialCornerRadius.coerceIn(0f, 0.45f)) }
@@ -1246,6 +1248,141 @@ fun EditShapeDialog(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         CloseCrossButton(onClick = onDismiss, tint = solidAccent, contentDescription = "Close shape editor")
+                    }
+
+                    // Live Preview Canvas
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFFFBF9F5),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(78.dp)
+                            .testTag("edit_shape_live_preview")
+                    ) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(78.dp)
+                                .padding(horizontal = 18.dp, vertical = 12.dp)
+                        ) {
+                            val w = size.width
+                            val h = size.height
+                            val strokeW = (strokeRatio * 680f).coerceIn(1.5f, 22f)
+                            val strokeColor = solidAccent.copy(alpha = opacity)
+                            val fillColor = solidAccent.copy(alpha = fillOpacity)
+
+                            when (previewType) {
+                                com.example.model.AnnotationType.RECTANGLE -> {
+                                    val rw = w * 0.64f
+                                    val rh = h * 0.86f
+                                    val tl = Offset((w - rw) / 2f, (h - rh) / 2f)
+                                    val rPx = cornerRadius.coerceIn(0f, 0.45f) * kotlin.math.min(rw, rh)
+                                    val cr = CornerRadius(rPx, rPx)
+                                    if (isFilled) {
+                                        drawRoundRect(color = fillColor, topLeft = tl, size = Size(rw, rh), cornerRadius = cr)
+                                    }
+                                    drawRoundRect(
+                                        color = strokeColor,
+                                        topLeft = tl,
+                                        size = Size(rw, rh),
+                                        cornerRadius = cr,
+                                        style = Stroke(width = strokeW)
+                                    )
+                                }
+                                com.example.model.AnnotationType.CIRCLE -> {
+                                    val rw = w * 0.62f
+                                    val rh = h * 0.88f
+                                    val tl = Offset((w - rw) / 2f, (h - rh) / 2f)
+                                    if (isFilled) {
+                                        drawOval(color = fillColor, topLeft = tl, size = Size(rw, rh))
+                                    }
+                                    drawOval(
+                                        color = strokeColor,
+                                        topLeft = tl,
+                                        size = Size(rw, rh),
+                                        style = Stroke(width = strokeW)
+                                    )
+                                }
+                                com.example.model.AnnotationType.REDACTION -> {
+                                    val rw = w * 0.72f
+                                    val rh = h * 0.68f
+                                    val tl = Offset((w - rw) / 2f, (h - rh) / 2f)
+                                    drawRect(color = strokeColor, topLeft = tl, size = Size(rw, rh))
+                                }
+                                com.example.model.AnnotationType.INK -> {
+                                    val p = Path().apply {
+                                        moveTo(w * 0.08f, h * 0.65f)
+                                        cubicTo(w * 0.28f, h * 0.08f, w * 0.48f, h * 0.96f, w * 0.68f, h * 0.35f)
+                                        quadraticTo(w * 0.82f, h * 0.05f, w * 0.92f, h * 0.52f)
+                                    }
+                                    drawPath(
+                                        path = p,
+                                        color = strokeColor,
+                                        style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                    )
+                                }
+                                com.example.model.AnnotationType.HIGHLIGHT -> {
+                                    drawLine(
+                                        color = strokeColor,
+                                        start = Offset(w * 0.1f, h * 0.5f),
+                                        end = Offset(w * 0.9f, h * 0.5f),
+                                        strokeWidth = strokeW.coerceAtLeast(14f),
+                                        cap = StrokeCap.Butt
+                                    )
+                                }
+                                com.example.model.AnnotationType.UNDERLINE,
+                                com.example.model.AnnotationType.STRIKETHROUGH,
+                                com.example.model.AnnotationType.LINE -> {
+                                    val cy = if (previewType == com.example.model.AnnotationType.UNDERLINE) h * 0.68f else h * 0.5f
+                                    drawLine(
+                                        color = strokeColor,
+                                        start = Offset(w * 0.1f, cy),
+                                        end = Offset(w * 0.9f, cy),
+                                        strokeWidth = strokeW,
+                                        cap = StrokeCap.Round
+                                    )
+                                }
+                                com.example.model.AnnotationType.ARROW -> {
+                                    val sx = w * 0.1f
+                                    val sy = h * 0.62f
+                                    val ex = w * 0.88f
+                                    val ey = h * 0.38f
+                                    val headLen = (strokeW * 3.2f).coerceIn(14f, 26f)
+                                    val angle = when (previewArrowStyle) {
+                                        ArrowStyle.ELBOW -> {
+                                            val midX = (sx + ex) / 2f
+                                            val path = Path().apply {
+                                                moveTo(sx, sy); lineTo(midX, sy); lineTo(midX, ey); lineTo(ex, ey)
+                                            }
+                                            drawPath(path, strokeColor, style = Stroke(strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                                            0.0
+                                        }
+                                        ArrowStyle.CURVED -> {
+                                            val cx = (sx + ex) / 2f
+                                            val cy = h * 0.06f
+                                            val path = Path().apply { moveTo(sx, sy); quadraticTo(cx, cy, ex, ey) }
+                                            drawPath(path, strokeColor, style = Stroke(strokeW, cap = StrokeCap.Round))
+                                            atan2((ey - cy).toDouble(), (ex - cx).toDouble())
+                                        }
+                                        ArrowStyle.STRAIGHT -> {
+                                            drawLine(strokeColor, Offset(sx, sy), Offset(ex, ey), strokeW, StrokeCap.Round)
+                                            atan2((ey - sy).toDouble(), (ex - sx).toDouble())
+                                        }
+                                    }
+                                    val tip = Path().apply {
+                                        moveTo(ex, ey)
+                                        lineTo((ex - headLen * cos(angle - 0.5)).toFloat(), (ey - headLen * sin(angle - 0.5)).toFloat())
+                                        lineTo((ex - headLen * cos(angle + 0.5)).toFloat(), (ey - headLen * sin(angle + 0.5)).toFloat())
+                                        close()
+                                    }
+                                    drawPath(tip, strokeColor)
+                                }
+                                else -> {
+                                    drawLine(strokeColor, Offset(w * 0.1f, h * 0.5f), Offset(w * 0.9f, h * 0.5f), strokeW, StrokeCap.Round)
+                                }
+                            }
+                        }
                     }
 
                     Row(

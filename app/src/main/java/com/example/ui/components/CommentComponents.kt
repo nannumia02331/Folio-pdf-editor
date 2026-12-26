@@ -1282,11 +1282,14 @@ fun AddCommentDialog(
 @Composable
 fun CommentViewerDialog(
     note: PdfAnnotation,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    noteBoxStyle: com.example.model.NoteBoxStyle = com.example.model.DefaultNoteBoxStyles.first()
 ) {
-
-    val solidAccent = Color(note.colorArgb.toInt()).copy(alpha = 1f)
-    val accentLight = remember(solidAccent) { lighten(solidAccent, 0.25f) }
+    val bgStart = Color(noteBoxStyle.bgColorArgb.toInt()).copy(alpha = noteBoxStyle.opacity.coerceIn(0.35f, 1f))
+    val bgEnd = Color(noteBoxStyle.bgEndColorArgb.toInt()).copy(alpha = noteBoxStyle.opacity.coerceIn(0.35f, 1f))
+    val borderCol = Color(noteBoxStyle.borderColorArgb.toInt())
+    val borderLight = remember(borderCol) { lighten(borderCol, 0.25f) }
+    val bodyTextCol = Color(noteBoxStyle.textColorArgb.toInt())
     val commentFontFamily = remember(note.fontPath) { CustomFontManager.loadComposeFontFamily(note.fontPath) }
     val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
@@ -1319,41 +1322,41 @@ fun CommentViewerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val cornerDp = noteBoxStyle.cornerRadiusDp.coerceIn(4f, 32f).dp
+        val borderDp = noteBoxStyle.borderWidthDp.coerceIn(0f, 5f).dp
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = if (hasImage || isHtml) 12.dp else 18.dp),
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(
-                width = 1.6.dp,
+            shape = RoundedCornerShape(cornerDp),
+            color = Color.Transparent,
+            border = if (borderDp > 0.dp) BorderStroke(
+                width = borderDp,
                 brush = Brush.linearGradient(
-                    listOf(solidAccent.copy(alpha = 0.72f), accentLight.copy(alpha = 0.45f))
+                    listOf(borderCol.copy(alpha = 0.85f), borderLight.copy(alpha = 0.55f))
                 )
-            ),
-            tonalElevation = 6.dp,
-            shadowElevation = 18.dp
+            ) else null,
+            tonalElevation = if (noteBoxStyle.showShadow) 6.dp else 0.dp,
+            shadowElevation = if (noteBoxStyle.showShadow) 18.dp else 0.dp
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            listOf(
-                                solidAccent.copy(alpha = 0.12f),
-                                MaterialTheme.colorScheme.surface,
-                                accentLight.copy(alpha = 0.06f)
-                            )
+                            listOf(bgStart, bgEnd)
                         )
                     )
             ) {
-                // Colorful gradient top accent bar
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.5.dp)
-                        .background(Brush.horizontalGradient(listOf(solidAccent, accentLight, solidAccent.copy(alpha = 0.75f))))
-                )
+                // Optional gradient top accent bar from active Note Box Style
+                if (noteBoxStyle.showAccentBar) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .background(Brush.horizontalGradient(listOf(borderCol, borderLight, borderCol.copy(alpha = 0.8f))))
+                    )
+                }
 
                 when {
                     hasImage -> {
@@ -1467,19 +1470,19 @@ fun CommentViewerDialog(
                     }
 
                     else -> {
-                        // Plain styled comment text (tap outside to close; edit/delete live in the long-press/Tal overlay)
+                        // Plain styled comment text using active Note Box Style
                         Text(
                             text = note.text,
                             style = MaterialTheme.typography.bodyLarge.copy(
                                 lineHeight = 22.sp,
                                 fontFamily = commentFontFamily ?: FontFamily.Default
                             ),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = bodyTextCol,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 42.dp, max = 280.dp)
                                 .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 14.dp, vertical = 14.dp)
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
                         )
                     }
                 }

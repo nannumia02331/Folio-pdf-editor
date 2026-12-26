@@ -101,6 +101,9 @@ object AnnotationSerializer {
         if (ann.type == AnnotationType.ARROW) {
             put("arrowStyle", ann.arrowStyle)
         }
+        if (ann.type == AnnotationType.STAMP && ann.stampImagePath.isNotEmpty()) {
+            put("stampImg", ann.stampImagePath)
+        }
         if (ann.points.isNotEmpty()) {
             put("pts", encodePointList(ann.points))
         }
@@ -144,6 +147,7 @@ object AnnotationSerializer {
             textBorderEnabled = obj.optBoolean("tBorder", false),
             textBorderColorArgb = obj.optLong("tBorderC", 0xFF161D29L),
             textFillColorArgb = obj.optLong("tFillC", 0xFFFFEB3BL),
+            stampImagePath = obj.optString("stampImg", ""),
             timestamp = obj.optLong("ts", System.currentTimeMillis()),
             points = obj.optJSONArray("pts")?.let { decodePointList(it) }.orEmpty(),
             signatureStrokes = obj.optJSONArray("sig")?.let { decodeStrokes(it) }.orEmpty()

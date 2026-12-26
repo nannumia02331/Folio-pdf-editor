@@ -965,27 +965,43 @@ object PdfEngine {
                 AnnotationType.STAMP -> {
                     val sx = ann.x1 * w
                     val sy = ann.y1 * h
-                    val isSymbol = ann.text == "✓" || ann.text == "✘" || ann.text == "✕"
-                    val scaleFactor = (ann.fontSizeRatio / 0.032f).coerceIn(0.55f, 3.5f)
-                    val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = rawColor
-                        textSize = if (isSymbol) w * 0.06f * scaleFactor else max(11f, w * 0.03f * scaleFactor)
-                        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                    }
-                    if (isSymbol) {
-                        canvas.drawText(ann.text, sx, sy, tp)
+                    val scaleFactor = (ann.fontSizeRatio / 0.032f).coerceIn(0.45f, 3.5f)
+                    val stampImgFile = if (ann.stampImagePath.isNotBlank()) File(ann.stampImagePath) else null
+                    val stampBmp = if (stampImgFile != null && stampImgFile.exists()) {
+                        runCatching { BitmapFactory.decodeFile(stampImgFile.absolutePath) }.getOrNull()
+                    } else null
+                    if (stampBmp != null) {
+                        val targetW = (w * 0.18f * scaleFactor).coerceIn(24f, w * 0.72f)
+                        val aspect = stampBmp.height.toFloat() / stampBmp.width.coerceAtLeast(1).toFloat()
+                        val targetH = targetW * aspect
+                        val dst = RectF(sx, sy - targetH, sx + targetW, sy)
+                        val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
+                            alpha = (ann.alpha.coerceIn(0.1f, 1f) * 255).toInt()
+                        }
+                        canvas.drawBitmap(stampBmp, null, dst, bmpPaint)
+                        stampBmp.recycle()
                     } else {
-                        val tw = tp.measureText(ann.text)
-                        val pad = 8f
-                        val rect = RectF(sx - pad, sy - tp.textSize - pad / 2, sx + tw + pad, sy + pad / 2 + 4f)
-                        canvas.drawRoundRect(rect, 5f, 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = Color.argb(30, Color.red(rawColor), Color.green(rawColor), Color.blue(rawColor))
-                        })
-                        canvas.drawRoundRect(rect, 5f, 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = rawColor; style = Paint.Style.STROKE; strokeWidth = 2f
-                            pathEffect = DashPathEffect(floatArrayOf(6f, 2f), 0f)
-                        })
-                        canvas.drawText(ann.text, sx, sy, tp)
+                        val isSymbol = ann.text == "✓" || ann.text == "✘" || ann.text == "✕"
+                        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = colorInt
+                            textSize = if (isSymbol) w * 0.06f * scaleFactor else max(11f, w * 0.03f * scaleFactor)
+                            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                        }
+                        if (isSymbol) {
+                            canvas.drawText(ann.text, sx, sy, tp)
+                        } else {
+                            val tw = tp.measureText(ann.text)
+                            val pad = 8f
+                            val rect = RectF(sx - pad, sy - tp.textSize - pad / 2, sx + tw + pad, sy + pad / 2 + 4f)
+                            canvas.drawRoundRect(rect, 5f, 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = Color.argb((30 * ann.alpha).toInt().coerceIn(5, 80), Color.red(rawColor), Color.green(rawColor), Color.blue(rawColor))
+                            })
+                            canvas.drawRoundRect(rect, 5f, 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = colorInt; style = Paint.Style.STROKE; strokeWidth = 2f
+                                pathEffect = DashPathEffect(floatArrayOf(6f, 2f), 0f)
+                            })
+                            canvas.drawText(ann.text, sx, sy, tp)
+                        }
                     }
                 }
                 AnnotationType.SIGNATURE -> {

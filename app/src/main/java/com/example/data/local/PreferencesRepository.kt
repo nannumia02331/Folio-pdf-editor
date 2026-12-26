@@ -14,11 +14,16 @@ import com.example.model.AppLanguage
 import com.example.model.CommentBadgeColors
 import com.example.model.CommentIconStyle
 import com.example.model.CompressionPreset
+import com.example.model.CustomStampItem
+import com.example.model.DefaultCustomStamps
+import com.example.model.DefaultNoteBoxStyles
+import com.example.model.NoteBoxStyle
 import com.example.model.ReadingTheme
 import com.example.model.ThemeMode
 import com.example.model.VoiceBadgeColors
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -41,6 +46,9 @@ data class UserPreferences(
     val defaultCommentFontPath: String = "",
     val toolbarOrder: List<String> = emptyList(),
     val lastReadPages: Map<String, Int> = emptyMap(),
+    val stamps: List<CustomStampItem> = DefaultCustomStamps,
+    val noteBoxStyles: List<NoteBoxStyle> = DefaultNoteBoxStyles,
+    val activeNoteBoxStyleId: String = DefaultNoteBoxStyles.first().id,
     val hasPin: Boolean = false,
     val pinHash: String = "",
     val pinSalt: String = ""
@@ -63,6 +71,9 @@ class PreferencesRepository(private val context: Context) {
         val COMMENT_FONT_PATH = stringPreferencesKey("comment_font_path")
         val TOOLBAR_ORDER = stringPreferencesKey("toolbar_order")
         val LAST_READ_PAGES = stringPreferencesKey("last_read_pages")
+        val CUSTOM_STAMPS_JSON = stringPreferencesKey("custom_stamps_json")
+        val NOTE_BOX_STYLES_JSON = stringPreferencesKey("note_box_styles_json")
+        val ACTIVE_NOTE_BOX_STYLE_ID = stringPreferencesKey("active_note_box_style_id")
         val PIN_HASH = stringPreferencesKey("pin_hash")
         val PIN_SALT = stringPreferencesKey("pin_salt")
     }
@@ -94,6 +105,11 @@ class PreferencesRepository(private val context: Context) {
                 ?.filter { it.isNotEmpty() }
                 .orEmpty(),
             lastReadPages = decodeLastReadPages(prefs[Keys.LAST_READ_PAGES]),
+            stamps = prefs[Keys.CUSTOM_STAMPS_JSON]?.let { decodeStamps(it) } ?: DefaultCustomStamps,
+            noteBoxStyles = prefs[Keys.NOTE_BOX_STYLES_JSON]?.let { decodeNoteBoxStyles(it) }
+                ?.takeIf { it.isNotEmpty() } ?: DefaultNoteBoxStyles,
+            activeNoteBoxStyleId = prefs[Keys.ACTIVE_NOTE_BOX_STYLE_ID]
+                ?.takeIf { it.isNotBlank() } ?: DefaultNoteBoxStyles.first().id,
             hasPin = hash.isNotBlank() && salt.isNotBlank(),
             pinHash = hash,
             pinSalt = salt
@@ -184,6 +200,106 @@ class PreferencesRepository(private val context: Context) {
             result
         }.getOrDefault(emptyMap())
     }
+
+    suspend fun saveStamps(stamps: List<CustomStampItem>) {
+        val encoded = encodeStamps(stamps)
+        context.folioDataStore.edit { it[Keys.CUSTOM_STAMPS_JSON] = encoded }
+    }
+
+    suspend fun saveNoteBoxStyles(styles: List<NoteBoxStyle>) {
+        val encoded = encodeNoteBoxStyles(styles)
+        context.folioDataStore.edit { it[Keys.NOTE_BOX_STYLES_JSON] = encoded }
+    }
+
+    suspend fun setActiveNoteBoxStyleId(id: String) {
+        context.folioDataStore.edit { it[Keys.ACTIVE_NOTE_BOX_STYLE_ID] = id }
+    }
+
+    private fun encodeStamps(stamps: List<CustomStampItem>): String {
+        val arr = JSONArray()
+        stamps.forEach { s ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", s.id)
+                    put("label", s.label)
+                    put("text", s.text)
+                    put("color", s.colorArgb)
+                    put("isImg", s.isImage)
+                    put("imgPath", s.imagePath)
+                    put("opacity", s.opacity.toDouble())
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodeStamps(raw: String): List<CustomStampItem> = runCatching {
+        val arr = JSONArray(raw)
+        val out = mutableListOf<CustomStampItem>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            out.add(
+                CustomStampItem(
+                    id = o.optString("id", "stamp_$i"),
+                    label = o.optString("label", "Stamp"),
+                    text = o.optString("text", ""),
+                    colorArgb = o.optLong("color", 0xFF1E7E63L),
+                    isImage = o.optBoolean("isImg", false),
+                    imagePath = o.optString("imgPath", ""),
+                    opacity = o.optDouble("opacity", 1.0).toFloat().coerceIn(0.1f, 1f)
+                )
+            )
+        }
+        out
+    }.getOrDefault(DefaultCustomStamps)
+
+    private fun encodeNoteBoxStyles(styles: List<NoteBoxStyle>): String {
+        val arr = JSONArray()
+        styles.forEach { st ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", st.id)
+                    put("name", st.name)
+                    put("bg", st.bgColorArgb)
+                    put("bgEnd", st.bgEndColorArgb)
+                    put("border", st.borderColorArgb)
+                    put("bw", st.borderWidthDp.toDouble())
+                    put("cr", st.cornerRadiusDp.toDouble())
+                    put("tc", st.textColorArgb)
+                    put("op", st.opacity.toDouble())
+                    put("bar", st.showAccentBar)
+                    put("sh", st.showShadow)
+                    put("bi", st.isBuiltIn)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodeNoteBoxStyles(raw: String): List<NoteBoxStyle> = runCatching {
+        val arr = JSONArray(raw)
+        val out = mutableListOf<NoteBoxStyle>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            out.add(
+                NoteBoxStyle(
+                    id = o.optString("id", "note_style_$i"),
+                    name = o.optString("name", "Style"),
+                    bgColorArgb = o.optLong("bg", 0xFFFFFAF0L),
+                    bgEndColorArgb = o.optLong("bgEnd", 0xFFFFEFD8L),
+                    borderColorArgb = o.optLong("border", 0xFFE05219L),
+                    borderWidthDp = o.optDouble("bw", 1.6).toFloat().coerceIn(0f, 5f),
+                    cornerRadiusDp = o.optDouble("cr", 20.0).toFloat().coerceIn(0f, 36f),
+                    textColorArgb = o.optLong("tc", 0xFF1F242DL),
+                    opacity = o.optDouble("op", 1.0).toFloat().coerceIn(0.25f, 1f),
+                    showAccentBar = o.optBoolean("bar", true),
+                    showShadow = o.optBoolean("sh", true),
+                    isBuiltIn = o.optBoolean("bi", false)
+                )
+            )
+        }
+        out
+    }.getOrDefault(DefaultNoteBoxStyles)
 
     suspend fun setPin(pin: String) {
         val saltBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }

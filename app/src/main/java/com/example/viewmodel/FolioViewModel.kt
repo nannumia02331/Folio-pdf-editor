@@ -14,6 +14,8 @@ import com.example.data.local.UserPreferences
 import com.example.model.AppLanguage
 import com.example.model.CommentIconStyle
 import com.example.model.CompressionPreset
+import com.example.model.CustomStampItem
+import com.example.model.NoteBoxStyle
 import com.example.model.NormalizedPoint
 import com.example.model.PageNumberConfig
 import com.example.model.PageOperation
@@ -482,6 +484,59 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setLastReadPage(docId: String, pageIndex: Int) {
         viewModelScope.launch { prefsRepo.setLastReadPage(docId, pageIndex) }
+    }
+
+    fun addCustomStamp(stamp: CustomStampItem) {
+        viewModelScope.launch {
+            val next = preferences.value.stamps + stamp
+            prefsRepo.saveStamps(next)
+            _events.emit("Stamp \"${stamp.label}\" saved")
+        }
+    }
+
+    fun deleteCustomStamp(stampId: String) {
+        viewModelScope.launch {
+            val target = preferences.value.stamps.find { it.id == stampId }
+            val next = preferences.value.stamps.filterNot { it.id == stampId }
+            prefsRepo.saveStamps(next)
+            if (target?.isImage == true && target.imagePath.isNotBlank()) {
+                runCatching { File(target.imagePath).delete() }
+            }
+            _events.emit("Stamp removed")
+        }
+    }
+
+    fun saveNoteBoxStyle(style: NoteBoxStyle, setActive: Boolean = false) {
+        viewModelScope.launch {
+            val current = preferences.value.noteBoxStyles.toMutableList()
+            val idx = current.indexOfFirst { it.id == style.id }
+            if (idx >= 0) current[idx] = style else current.add(style)
+            prefsRepo.saveNoteBoxStyles(current)
+            if (setActive) prefsRepo.setActiveNoteBoxStyleId(style.id)
+            _events.emit("Note box style \"${style.name}\" saved")
+        }
+    }
+
+    fun deleteNoteBoxStyle(styleId: String) {
+        viewModelScope.launch {
+            val current = preferences.value.noteBoxStyles
+            if (current.size <= 1) {
+                _events.emit("At least one note box style must remain.")
+                return@launch
+            }
+            val next = current.filterNot { it.id == styleId }
+            prefsRepo.saveNoteBoxStyles(next)
+            if (preferences.value.activeNoteBoxStyleId == styleId) {
+                prefsRepo.setActiveNoteBoxStyleId(next.first().id)
+            }
+            _events.emit("Note box style removed")
+        }
+    }
+
+    fun setActiveNoteBoxStyle(styleId: String) {
+        viewModelScope.launch {
+            prefsRepo.setActiveNoteBoxStyleId(styleId)
+        }
     }
 
     fun setPin(pin: String) {

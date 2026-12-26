@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -10,10 +11,12 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.res.painterResource
 import com.example.R
@@ -36,7 +39,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +61,7 @@ import androidx.compose.material.icons.filled.AutoFixOff
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Draw
@@ -71,6 +77,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.StickyNote2
 import androidx.compose.material.icons.filled.StrikethroughS
 import androidx.compose.material.icons.filled.TextFields
@@ -121,6 +128,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -148,11 +156,14 @@ import com.example.fonts.CustomFontManager
 import com.example.model.AnnotationType
 import com.example.model.ArrowStyle
 import com.example.model.AttachmentKind
-import com.example.model.AvailableStamps
 import com.example.model.CommentIconStyle
+import com.example.model.CustomStampItem
+import com.example.model.DefaultCustomStamps
+import com.example.model.DefaultNoteBoxStyles
 import com.example.model.EditorTool
 import com.example.model.HighlightStyle
 import com.example.model.NormalizedPoint
+import com.example.model.NoteBoxStyle
 import com.example.model.PdfAnnotation
 import com.example.model.ReadingTheme
 import com.example.model.VoiceBadgeColors
@@ -162,6 +173,7 @@ import com.example.pdf.PdfEngine
 import com.example.pdf.WordBoxDetector
 import com.example.ui.components.AddAttachmentDialog
 import com.example.ui.components.AddCommentDialog
+import com.example.ui.components.AddStampDialog
 import com.example.ui.components.AddVoiceNoteDialog
 import com.example.ui.components.SlimSlider
 import com.example.ui.components.TextBoxStyle
@@ -182,12 +194,12 @@ import com.example.ui.components.GoToPageDialog
 import com.example.ui.components.HighlightStylePickerRow
 import com.example.ui.components.ShapeResizeHandle
 import com.example.ui.components.SignaturePadDialog
-import com.example.ui.components.VoicePlayerDialog
 import com.example.ui.components.drawAnnotationPreview
 import com.example.ui.components.findAnnotationNear
 import com.example.ui.components.findMovableAnnotationNear
 import com.example.ui.components.hitTestShapeHandle
 import com.example.ui.components.isFreeformResizableShape
+import com.example.ui.components.rememberInlineVoicePlayerController
 import com.example.ui.components.resizeShapeByHandle
 import com.example.ui.components.toVector
 import com.example.ui.components.transformAnnotationByGesture
@@ -195,8 +207,10 @@ import com.example.ui.theme.CobaltTertiary
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EditorSwatches
 import com.example.ui.theme.SepiaPaper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 import kotlin.math.abs
@@ -245,7 +259,12 @@ fun PdfEditorScreen(
     onSaveDrawnSignature: (String, List<List<NormalizedPoint>>, Long) -> Unit,
     onSaveTypedSignature: (String, String, Long) -> Unit,
     initialPage: Int = 0,
-    onSaveLastReadPage: (Int) -> Unit = {}
+    onSaveLastReadPage: (Int) -> Unit = {},
+    stamps: List<CustomStampItem> = DefaultCustomStamps,
+    activeNoteBoxStyle: NoteBoxStyle = DefaultNoteBoxStyles.first(),
+    onAddStamp: (CustomStampItem) -> Unit = {},
+    onDeleteStamp: (String) -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -329,7 +348,12 @@ fun PdfEditorScreen(
     var shapeFillOpacity by remember { mutableFloatStateOf(0.28f) }
     var shapeCornerRadius by remember { mutableFloatStateOf(0f) }
     var selectedArrowStyle by remember { mutableStateOf(ArrowStyle.STRAIGHT) }
-    var selectedStamp by remember { mutableStateOf(AvailableStamps.first()) }
+    var selectedStamp by remember(stamps) {
+        mutableStateOf(stamps.firstOrNull() ?: DefaultCustomStamps.first())
+    }
+    var stampColor by remember { mutableStateOf(Color(selectedStamp.colorArgb.toInt())) }
+    var stampOpacity by remember { mutableFloatStateOf(selectedStamp.opacity.coerceIn(0.1f, 1f)) }
+    val stampBitmaps = remember { mutableStateMapOf<String, ImageBitmap>() }
     var selectedSignature by remember(signatures) { mutableStateOf(signatures.firstOrNull()) }
     var lastTextStyle by remember {
         mutableStateOf(
@@ -399,12 +423,36 @@ fun PdfEditorScreen(
     var editingNote by remember { mutableStateOf<Pair<Int, PdfAnnotation>?>(null) }
     var showSigPad by remember { mutableStateOf(false) }
     var addVoiceDialogAt by remember { mutableStateOf<Pair<Int, NormalizedPoint>?>(null) }
-    var playingVoiceNote by remember { mutableStateOf<Pair<Int, PdfAnnotation>?>(null) }
+    val voicePlayer = rememberInlineVoicePlayerController()
     var editingVoiceNote by remember { mutableStateOf<Pair<Int, PdfAnnotation>?>(null) }
     var addAttachmentDialogAt by remember { mutableStateOf<Pair<Int, NormalizedPoint>?>(null) }
     var editingAttachment by remember { mutableStateOf<Pair<Int, PdfAnnotation>?>(null) }
     var editingTextAnn by remember { mutableStateOf<Pair<Int, PdfAnnotation>?>(null) }
     var editingShapeAnn by remember { mutableStateOf<Pair<Int, PdfAnnotation>?>(null) }
+    var showAddStampDialog by remember { mutableStateOf(false) }
+
+    // Preload image stamp bitmaps for fast canvas rendering
+    LaunchedEffect(annotationsMap) {
+        val paths = annotationsMap.values.flatten()
+            .asSequence()
+            .filter { it.type == AnnotationType.STAMP && it.stampImagePath.isNotBlank() }
+            .map { it.stampImagePath }
+            .distinct()
+            .toList()
+        paths.forEach { path ->
+            if (!stampBitmaps.containsKey(path)) {
+                val bmp = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val f = File(path)
+                        if (f.exists()) BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap() else null
+                    }.getOrNull()
+                }
+                if (bmp != null) {
+                    stampBitmaps[path] = bmp
+                }
+            }
+        }
+    }
 
     val textMeasurer = rememberTextMeasurer()
 
@@ -614,6 +662,12 @@ fun PdfEditorScreen(
                                 leadingIcon = { Icon(Icons.Filled.Layers, null) },
                                 modifier = Modifier.testTag("menu_flatten_save"),
                                 onClick = { showMenu = false; showFlattenConfirmDialog = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Settings") },
+                                leadingIcon = { Icon(Icons.Filled.Settings, null) },
+                                modifier = Modifier.testTag("menu_settings"),
+                                onClick = { showMenu = false; onOpenSettings() }
                             )
                             HorizontalDivider()
                             ReadingTheme.entries.forEach { rt ->
@@ -1094,6 +1148,8 @@ fun PdfEditorScreen(
                                             highlightOpacity,
                                             strokeRatio,
                                             selectedStamp,
+                                            stampColor,
+                                            stampOpacity,
                                             selectedSignature,
                                             pageAnnotations,
                                             isAnyTransforming
@@ -1231,10 +1287,12 @@ fun PdfEditorScreen(
                                                         PdfAnnotation(
                                                             id = UUID.randomUUID().toString(),
                                                             type = AnnotationType.STAMP,
-                                                            colorArgb = selectedStamp.second,
+                                                            colorArgb = stampColor.toArgbLong(),
+                                                            alpha = stampOpacity,
                                                             x1 = pt.x,
                                                             y1 = pt.y,
-                                                            text = selectedStamp.first
+                                                            text = if (selectedStamp.isImage) selectedStamp.label else selectedStamp.text.ifBlank { selectedStamp.label },
+                                                            stampImagePath = if (selectedStamp.isImage) selectedStamp.imagePath else ""
                                                         )
                                                     )
                                                 }
@@ -1447,7 +1505,8 @@ fun PdfEditorScreen(
                                         drawAnnotationPreview(
                                             ann = ann,
                                             textMeasurer = textMeasurer,
-                                            isSelectedForTransform = (ann.id == activeTransformAnnIdForPage)
+                                            isSelectedForTransform = (ann.id == activeTransformAnnIdForPage),
+                                            stampBitmaps = stampBitmaps
                                         )
                                     }
                                     if (drawingPageIndex == pageIdx) {
@@ -1617,14 +1676,12 @@ fun PdfEditorScreen(
                                     pageSizePx = pageSizePx,
                                     transformingNoteId = if (transformingVoicePage == pageIdx) transformingVoiceId else null,
                                     isTalToolActive = (activeTool == EditorTool.TAL),
+                                    voicePlayer = voicePlayer,
                                     onStartTransform = { id ->
                                         pushUndoSnapshot()
                                         clearTransformSelection()
                                         transformingVoicePage = pageIdx
                                         transformingVoiceId = id
-                                    },
-                                    onOpenPlayer = { note ->
-                                        if (transformingVoiceId == null) playingVoiceNote = pageIdx to note
                                     },
                                     onUpdateNoteTransform = { id, nx, ny, sz ->
                                         pageAudioNotes.find { it.id == id }?.let {
@@ -1768,6 +1825,8 @@ fun PdfEditorScreen(
                                     AnnotationType.STAMP -> "Stamp"
                                     AnnotationType.SIGNATURE -> "Sign"
                                     AnnotationType.ARROW -> "Arrow"
+                                    AnnotationType.LINE -> "Line"
+                                    AnnotationType.INK -> "Pen"
                                     AnnotationType.HIGHLIGHT -> "Highlight"
                                     AnnotationType.UNDERLINE -> "Underline"
                                     AnnotationType.STRIKETHROUGH -> "Strike"
@@ -1781,6 +1840,7 @@ fun PdfEditorScreen(
                                     AnnotationType.STAMP -> Icons.Filled.Verified
                                     AnnotationType.SIGNATURE -> Icons.Filled.Draw
                                     AnnotationType.ARROW -> Icons.Filled.NorthEast
+                                    AnnotationType.INK -> Icons.Filled.Edit
                                     AnnotationType.HIGHLIGHT -> Icons.Filled.Highlight
                                     AnnotationType.UNDERLINE -> Icons.Filled.FormatUnderlined
                                     AnnotationType.STRIKETHROUGH -> Icons.Filled.StrikethroughS
@@ -1794,7 +1854,15 @@ fun PdfEditorScreen(
                                             clearTransformSelection()
                                         }
                                     }
-                                    AnnotationType.RECTANGLE, AnnotationType.CIRCLE, AnnotationType.REDACTION -> {
+                                    AnnotationType.RECTANGLE,
+                                    AnnotationType.CIRCLE,
+                                    AnnotationType.REDACTION,
+                                    AnnotationType.INK,
+                                    AnnotationType.HIGHLIGHT,
+                                    AnnotationType.UNDERLINE,
+                                    AnnotationType.STRIKETHROUGH,
+                                    AnnotationType.ARROW,
+                                    AnnotationType.LINE -> {
                                         {
                                             editingShapeAnn = targetPage to targetAnn
                                             clearTransformSelection()
@@ -1856,7 +1924,10 @@ fun PdfEditorScreen(
                             selectedArrowStyle = selectedArrowStyle,
                             selectedHighlightStyle = selectedHighlightStyle,
                             selectedAttachmentKind = selectedAttachmentKind,
+                            stamps = stamps,
                             selectedStamp = selectedStamp,
+                            stampColor = stampColor,
+                            stampOpacity = stampOpacity,
                             signatures = signatures,
                             selectedSignature = selectedSignature,
                             onSelectColor = { c ->
@@ -1877,7 +1948,23 @@ fun PdfEditorScreen(
                             onSelectArrowStyle = { selectedArrowStyle = it },
                             onSelectHighlightStyle = { selectedHighlightStyle = it },
                             onSelectAttachmentKind = { selectedAttachmentKind = it },
-                            onSelectStamp = { selectedStamp = it },
+                            onSelectStamp = { item ->
+                                selectedStamp = item
+                                stampColor = Color(item.colorArgb.toInt())
+                                stampOpacity = item.opacity.coerceIn(0.1f, 1f)
+                            },
+                            onStampColorChange = { stampColor = it },
+                            onStampOpacityChange = { stampOpacity = it },
+                            onAddStampClick = { showAddStampDialog = true },
+                            onDeleteStamp = { stampId ->
+                                onDeleteStamp(stampId)
+                                if (selectedStamp.id == stampId) {
+                                    val fallback = stamps.firstOrNull { it.id != stampId } ?: DefaultCustomStamps.first()
+                                    selectedStamp = fallback
+                                    stampColor = Color(fallback.colorArgb.toInt())
+                                    stampOpacity = fallback.opacity.coerceIn(0.1f, 1f)
+                                }
+                            },
                             onSelectSignature = { selectedSignature = it },
                             onNewSignature = { showSigPad = true }
                         )
@@ -1963,10 +2050,11 @@ fun PdfEditorScreen(
         )
     }
 
-    // Pure Note Viewer (tap outside to close; Edit & Delete live in the long-press / Tal overlay)
+    // Pure Note Viewer styled with active Note Box Style (tap outside to close; Edit & Delete live in the long-press / Tal overlay)
     viewingNote?.let { (_, note) ->
         CommentViewerDialog(
             note = note,
+            noteBoxStyle = activeNoteBoxStyle,
             onDismiss = { viewingNote = null }
         )
     }
@@ -2049,15 +2137,24 @@ fun PdfEditorScreen(
         )
     }
 
-    // Edit Shape (Box / Oval / Redaction) Dialog (opened from the long-press / Tal overlay)
+    // Edit Shape / Ink / Highlight / Underline / Strike / Arrow / Line Dialog with live preview
     editingShapeAnn?.let { (pageIdx, shapeAnn) ->
         val isRect = shapeAnn.type == AnnotationType.RECTANGLE
-        val isRedact = shapeAnn.type == AnnotationType.REDACTION
+        val isOval = shapeAnn.type == AnnotationType.CIRCLE
+        val supportsFill = isRect || isOval
+        val parsedArrowStyle = runCatching { ArrowStyle.valueOf(shapeAnn.arrowStyle) }.getOrDefault(ArrowStyle.STRAIGHT)
         EditShapeDialog(
             title = when (shapeAnn.type) {
                 AnnotationType.RECTANGLE -> "Edit Box"
                 AnnotationType.CIRCLE -> "Edit Oval"
-                else -> "Edit Redaction"
+                AnnotationType.REDACTION -> "Edit Redaction"
+                AnnotationType.INK -> "Edit Pen Stroke"
+                AnnotationType.HIGHLIGHT -> "Edit Highlight"
+                AnnotationType.UNDERLINE -> "Edit Underline"
+                AnnotationType.STRIKETHROUGH -> "Edit Strikethrough"
+                AnnotationType.ARROW -> "Edit Arrow"
+                AnnotationType.LINE -> "Edit Line"
+                else -> "Edit Shape"
             },
             initialColor = Color(shapeAnn.colorArgb.toInt()),
             initialOpacity = shapeAnn.alpha,
@@ -2065,8 +2162,10 @@ fun PdfEditorScreen(
             initialFilled = shapeAnn.isFilled,
             initialFillOpacity = shapeAnn.fillOpacity,
             initialCornerRadius = shapeAnn.cornerRadiusRatio,
-            supportsFill = !isRedact,
+            supportsFill = supportsFill,
             supportsCornerRadius = isRect,
+            previewType = shapeAnn.type,
+            previewArrowStyle = parsedArrowStyle,
             onDismiss = { editingShapeAnn = null },
             onSave = { col, alpha, stroke, filled, fillAlpha, radius ->
                 updateAnnotation(
@@ -2075,7 +2174,7 @@ fun PdfEditorScreen(
                         colorArgb = col.toArgbLong(),
                         alpha = alpha,
                         strokeWidth = stroke,
-                        isFilled = if (isRedact) false else filled,
+                        isFilled = if (supportsFill) filled else false,
                         fillOpacity = fillAlpha,
                         cornerRadiusRatio = if (isRect) radius else 0f
                     )
@@ -2191,10 +2290,18 @@ fun PdfEditorScreen(
         )
     }
 
-    playingVoiceNote?.let { (_, note) ->
-        VoicePlayerDialog(
-            note = note,
-            onDismiss = { playingVoiceNote = null }
+    if (showAddStampDialog) {
+        AddStampDialog(
+            initialColor = stampColor,
+            initialOpacity = stampOpacity,
+            onDismiss = { showAddStampDialog = false },
+            onSave = { newStamp ->
+                onAddStamp(newStamp)
+                selectedStamp = newStamp
+                stampColor = Color(newStamp.colorArgb.toInt())
+                stampOpacity = newStamp.opacity.coerceIn(0.1f, 1f)
+                showAddStampDialog = false
+            }
         )
     }
 
@@ -2274,6 +2381,7 @@ fun PdfEditorScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ToolOptionsStrip(
     activeTool: EditorTool,
@@ -2286,7 +2394,10 @@ private fun ToolOptionsStrip(
     selectedArrowStyle: ArrowStyle,
     selectedHighlightStyle: HighlightStyle,
     selectedAttachmentKind: AttachmentKind,
-    selectedStamp: Pair<String, Long>,
+    stamps: List<CustomStampItem>,
+    selectedStamp: CustomStampItem,
+    stampColor: Color,
+    stampOpacity: Float,
     signatures: List<SavedSignatureEntity>,
     selectedSignature: SavedSignatureEntity?,
     onSelectColor: (Color) -> Unit,
@@ -2298,7 +2409,11 @@ private fun ToolOptionsStrip(
     onSelectArrowStyle: (ArrowStyle) -> Unit,
     onSelectHighlightStyle: (HighlightStyle) -> Unit,
     onSelectAttachmentKind: (AttachmentKind) -> Unit,
-    onSelectStamp: (Pair<String, Long>) -> Unit,
+    onSelectStamp: (CustomStampItem) -> Unit,
+    onStampColorChange: (Color) -> Unit,
+    onStampOpacityChange: (Float) -> Unit,
+    onAddStampClick: () -> Unit,
+    onDeleteStamp: (String) -> Unit,
     onSelectSignature: (SavedSignatureEntity) -> Unit,
     onNewSignature: () -> Unit
 ) {
@@ -2319,25 +2434,185 @@ private fun ToolOptionsStrip(
                 )
             }
             EditorTool.STAMP -> {
-                Row(
+                var deleteTargetId by remember { mutableStateOf<String?>(null) }
+                val haptic = LocalHapticFeedback.current
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    AvailableStamps.forEach { stamp ->
-                        val isSel = stamp.first == selectedStamp.first
-                        FilterChip(
-                            selected = isSel,
-                            onClick = { onSelectStamp(stamp) },
-                            label = {
-                                Text(
-                                    stamp.first,
-                                    color = if (isSel) Color(stamp.second.toInt()) else MaterialTheme.colorScheme.onSurface
+                    // Row 1: Color swatches + Color Picker Circle + Opacity slider
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            EditorSwatches.forEach { swatch ->
+                                val isSel = swatch == stampColor
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(swatch)
+                                        .border(
+                                            width = if (isSel) 2.5.dp else 1.dp,
+                                            color = if (isSel) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                                            shape = CircleShape
+                                        )
+                                        .clickable { onStampColorChange(swatch) }
                                 )
                             }
-                        )
+                            ColorPickerCircleButton(
+                                currentColor = stampColor,
+                                isCustomSelected = EditorSwatches.none { it.copy(alpha = 1f) == stampColor.copy(alpha = 1f) },
+                                diameter = 24.dp,
+                                enforceMinTouchTarget = true,
+                                testTag = "stamp_color_picker_circle",
+                                onColorPicked = onStampColorChange
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "${(stampOpacity * 100f).roundToInt()}%",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = stampColor.copy(alpha = 1f)
+                            )
+                            SlimSlider(
+                                value = stampOpacity,
+                                onValueChange = onStampOpacityChange,
+                                valueRange = 0.1f..1f,
+                                activeColor = stampColor.copy(alpha = 1f),
+                                modifier = Modifier
+                                    .width(78.dp)
+                                    .testTag("stamp_opacity_slider")
+                            )
+                        }
+                    }
+
+                    // Row 2: Stamp Chips (long-press reveals × delete) + "+" button after last stamp
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        stamps.forEach { stamp ->
+                            val isSel = stamp.id == selectedStamp.id
+                            val showDelete = deleteTargetId == stamp.id
+                            val chipAccent = if (isSel) stampColor.copy(alpha = 1f) else Color(stamp.colorArgb.toInt())
+                            Box(contentAlignment = Alignment.TopEnd) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSel) chipAccent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border = BorderStroke(
+                                        width = if (isSel) 1.5.dp else 1.dp,
+                                        color = if (isSel) chipAccent else MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    modifier = Modifier
+                                        .padding(top = 4.dp, end = 4.dp)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .combinedClickable(
+                                            onClick = {
+                                                if (showDelete) {
+                                                    deleteTargetId = null
+                                                } else {
+                                                    onSelectStamp(stamp)
+                                                }
+                                            },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                deleteTargetId = if (showDelete) null else stamp.id
+                                            }
+                                        )
+                                        .testTag("stamp_chip_${stamp.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (stamp.isImage && stamp.imagePath.isNotBlank()) {
+                                            StampChipThumbnail(
+                                                imagePath = stamp.imagePath,
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .clip(RoundedCornerShape(4.dp))
+                                            )
+                                        }
+                                        Text(
+                                            text = if (stamp.isImage) stamp.label else stamp.text.ifBlank { stamp.label },
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (isSel) chipAccent else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (showDelete) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(CrimsonError)
+                                            .border(1.5.dp, Color.White, CircleShape)
+                                            .clickable {
+                                                onDeleteStamp(stamp.id)
+                                                deleteTargetId = null
+                                            }
+                                            .testTag("stamp_delete_${stamp.id}"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Close,
+                                            contentDescription = "Delete stamp",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // "+" button after last stamp to add custom Text or Image stamp
+                        Surface(
+                            onClick = {
+                                deleteTargetId = null
+                                onAddStampClick()
+                            },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .minimumInteractiveComponentSize()
+                                .size(34.dp)
+                                .testTag("add_custom_stamp_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = "Add custom stamp",
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -2778,3 +3053,47 @@ private fun toolIcon(tool: EditorTool): ImageVector = when (tool) {
     EditorTool.REDACT -> Icons.Filled.HideSource
     EditorTool.ERASER -> Icons.Filled.AutoFixOff
 }
+
+@Composable
+private fun StampChipThumbnail(
+    imagePath: String,
+    modifier: Modifier = Modifier
+) {
+    var bmp by remember(imagePath) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(imagePath) {
+        bmp = withContext(Dispatchers.IO) {
+            runCatching {
+                val f = File(imagePath)
+                if (!f.exists()) return@runCatching null
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(f.absolutePath, bounds)
+                var sample = 1
+                while (max(bounds.outWidth / sample, bounds.outHeight / sample) > 128) sample *= 2
+                BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+                    ?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    val ready = bmp
+    if (ready != null) {
+        Image(
+            bitmap = ready,
+            contentDescription = "Stamp thumbnail",
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
+    } else {
+        Box(
+            modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Verified,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+    }
+}
+

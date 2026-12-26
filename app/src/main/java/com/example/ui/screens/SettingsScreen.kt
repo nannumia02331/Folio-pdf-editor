@@ -1,8 +1,16 @@
 package com.example.ui.screens
 
+import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,11 +33,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CleaningServices
-import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +47,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,20 +55,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.local.SavedSignatureEntity
 import com.example.data.local.UserPreferences
 import com.example.model.AppLanguage
 import com.example.model.CommentIconStyle
 import com.example.model.CompressionPreset
+import com.example.model.CustomStampItem
+import com.example.model.DefaultCustomStamps
+import com.example.model.DefaultNoteBoxStyles
 import com.example.model.NormalizedPoint
+import com.example.model.NoteBoxStyle
 import com.example.model.ReadingTheme
 import com.example.model.ThemeMode
 import com.example.model.extractColorAlpha
@@ -64,19 +89,26 @@ import com.example.model.formatFileSize
 import com.example.model.localized
 import com.example.model.withColorAlpha
 import com.example.pdf.AnnotationSerializer
+import com.example.ui.components.AddStampDialog
 import com.example.ui.components.ColorfulVoiceBadge
 import com.example.ui.components.CommentColorPickerRow
 import com.example.ui.components.CommentIconPickerRow
 import com.example.ui.components.CommentOpacitySliderRow
 import com.example.ui.components.CommentSizeSliderRow
 import com.example.ui.components.IconShapeStyleToggle
+import com.example.ui.components.NoteBoxStyleEditorDialog
+import com.example.ui.components.NoteBoxStylePreviewCard
 import com.example.ui.components.PinDialog
 import com.example.ui.components.SignaturePadDialog
 import com.example.ui.components.StylishCommentBadge
 import com.example.ui.components.VoiceColorPickerRow
 import com.example.ui.components.VoiceOpacitySliderRow
 import com.example.ui.components.VoiceSizeSliderRow
-import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+import kotlin.math.max
 
 @Composable
 fun SettingsScreen(
@@ -100,11 +132,22 @@ fun SettingsScreen(
     onSetPin: (String) -> Unit,
     onClearPin: () -> Unit,
     onClearThumbCache: () -> Unit,
+    stamps: List<CustomStampItem> = DefaultCustomStamps,
+    noteBoxStyles: List<NoteBoxStyle> = DefaultNoteBoxStyles,
+    activeNoteBoxStyleId: String = DefaultNoteBoxStyles.first().id,
+    onAddStamp: (CustomStampItem) -> Unit = {},
+    onDeleteStamp: (String) -> Unit = {},
+    onSaveNoteBoxStyle: (NoteBoxStyle, setActive: Boolean) -> Unit = { _, _ -> },
+    onDeleteNoteBoxStyle: (String) -> Unit = {},
+    onSelectNoteBoxStyle: (String) -> Unit = {},
+    showHeaderTitle: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val lang = preferences.language
     var showSigPad by remember { mutableStateOf(false) }
+    var showAddStamp by remember { mutableStateOf(false) }
     var showSetPin by remember { mutableStateOf(false) }
+    var editingNoteBoxState by remember { mutableStateOf<Pair<NoteBoxStyle, Boolean>?>(null) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -115,18 +158,24 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .widthIn(max = 840.dp),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
-                Text(
-                    text = localized(lang, "Studio Settings", "সেটিংস ও স্বাক্ষর"),
-                    style = MaterialTheme.typography.headlineLarge
-                )
+            if (showHeaderTitle) {
+                item {
+                    Text(
+                        text = localized(lang, "Studio Settings", "সেটিংস ও স্টুডিও"),
+                        style = MaterialTheme.typography.headlineLarge
+                    )
+                }
             }
 
-            // Saved Signatures Section
+            // Saved Signatures Section (collapsed by default)
             item {
-                SettingsCard(title = localized(lang, "Saved Signatures", "সংরক্ষিত স্বাক্ষর")) {
+                CollapsibleSettingsCard(
+                    title = localized(lang, "Saved Signatures", "সংরক্ষিত স্বাক্ষর"),
+                    subtitle = localized(lang, "${signatures.size} saved", "${signatures.size} টি সংরক্ষিত"),
+                    testTag = "settings_section_signatures"
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -151,7 +200,7 @@ fun SettingsScreen(
                         }
                     }
                     if (signatures.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(8.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             signatures.forEach { sig ->
                                 SignaturePreviewRow(
@@ -164,9 +213,127 @@ fun SettingsScreen(
                 }
             }
 
-            // Appearance & Language
+            // Saved Stamps Section (NEW — collapsed by default)
             item {
-                SettingsCard(title = localized(lang, "Appearance & Language", "থিম ও ভাষা")) {
+                CollapsibleSettingsCard(
+                    title = localized(lang, "Saved Stamps", "সংরক্ষিত স্ট্যাম্প"),
+                    subtitle = localized(lang, "${stamps.size} stamps", "${stamps.size} টি স্ট্যাম্প"),
+                    testTag = "settings_section_stamps"
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = localized(
+                                lang,
+                                "Create custom text or image stamps for PDFs.",
+                                "নতুন টেক্সট বা ছবি স্ট্যাম্প তৈরি ও সংরক্ষণ করুন।"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = { showAddStamp = true },
+                            modifier = Modifier.testTag("settings_add_stamp_button")
+                        ) {
+                            Icon(Icons.Filled.Add, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(localized(lang, "New", "নতুন"))
+                        }
+                    }
+                    if (stamps.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            stamps.forEach { stamp ->
+                                StampPreviewRow(
+                                    stamp = stamp,
+                                    onDelete = { onDeleteStamp(stamp.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Note Box Style Studio Section (NEW — collapsed by default)
+            item {
+                val activeName = noteBoxStyles.firstOrNull { it.id == activeNoteBoxStyleId }?.name
+                    ?: noteBoxStyles.firstOrNull()?.name ?: ""
+                CollapsibleSettingsCard(
+                    title = localized(lang, "Note Box", "নোট বক্স স্টাইল"),
+                    subtitle = if (activeName.isNotBlank()) activeName else localized(lang, "${noteBoxStyles.size} styles", "${noteBoxStyles.size} টি স্টাইল"),
+                    testTag = "settings_section_note_box"
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = localized(
+                                lang,
+                                "Tap a style to apply it when reading notes. Edit, copy, or design new ones.",
+                                "নোট পড়ার বক্সের জন্য একটি স্টাইল বেছে নিন, এডিট বা কপি করুন অথবা নতুন ডিজাইন করুন।"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                val base = noteBoxStyles.firstOrNull { it.id == activeNoteBoxStyleId }
+                                    ?: DefaultNoteBoxStyles.first()
+                                editingNoteBoxState = base.copy(
+                                    id = "note_style_${UUID.randomUUID()}",
+                                    name = "Custom Note Box",
+                                    isBuiltIn = false
+                                ) to true
+                            },
+                            modifier = Modifier.testTag("settings_add_note_box_style_button")
+                        ) {
+                            Icon(Icons.Filled.Add, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(localized(lang, "New Style", "নতুন"))
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        noteBoxStyles.forEach { style ->
+                            val isActive = style.id == activeNoteBoxStyleId
+                            NoteBoxStylePreviewCard(
+                                style = style,
+                                isActive = isActive,
+                                onSelect = { onSelectNoteBoxStyle(style.id) },
+                                onEdit = { editingNoteBoxState = style to false },
+                                onCopy = {
+                                    val copyStyle = style.copy(
+                                        id = "note_style_${UUID.randomUUID()}",
+                                        name = "${style.name} Copy",
+                                        isBuiltIn = false
+                                    )
+                                    onSaveNoteBoxStyle(copyStyle, false)
+                                },
+                                onDelete = if (!style.isBuiltIn || noteBoxStyles.size > 1) {
+                                    { onDeleteNoteBoxStyle(style.id) }
+                                } else null
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Appearance & Language (collapsed by default)
+            item {
+                CollapsibleSettingsCard(
+                    title = localized(lang, "Appearance & Language", "থিম ও ভাষা"),
+                    subtitle = if (lang == AppLanguage.BENGALI) preferences.themeMode.labelBn else preferences.themeMode.labelEn,
+                    testTag = "settings_section_appearance"
+                ) {
                     Text(
                         localized(lang, "App Theme", "অ্যাপ থিম"),
                         style = MaterialTheme.typography.labelLarge
@@ -183,7 +350,7 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         localized(lang, "Language / ভাষা", "ভাষা / Language"),
                         style = MaterialTheme.typography.labelLarge
@@ -198,7 +365,7 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         localized(lang, "Default Reading Mode", "ডিফল্ট পড়ার মোড"),
                         style = MaterialTheme.typography.labelLarge
@@ -218,9 +385,13 @@ fun SettingsScreen(
                 }
             }
 
-            // Default Comment Icon & Color
+            // Default Comment Icon & Color (collapsed by default)
             item {
-                SettingsCard(title = localized(lang, "Default Comment Icon", "ডিফল্ট কমেন্ট আইকন")) {
+                CollapsibleSettingsCard(
+                    title = localized(lang, "Default Comment Icon", "ডিফল্ট কমেন্ট আইকন"),
+                    subtitle = if (lang == AppLanguage.BENGALI) preferences.defaultCommentIcon.labelBn else preferences.defaultCommentIcon.labelEn,
+                    testTag = "settings_section_comment_icon"
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -285,9 +456,13 @@ fun SettingsScreen(
                 }
             }
 
-            // Default Voice Icon & Color
+            // Default Voice Icon & Color (collapsed by default)
             item {
-                SettingsCard(title = localized(lang, "Default Voice Icon", "ডিফল্ট ভয়েস আইকন")) {
+                CollapsibleSettingsCard(
+                    title = localized(lang, "Default Voice Icon", "ডিফল্ট ভয়েস আইকন"),
+                    subtitle = localized(lang, "Voice Note Badge", "ভয়েস নোট আইকন"),
+                    testTag = "settings_section_voice_icon"
+                ) {
                     val density = LocalDensity.current
                     val previewPx = with(density) { 42.dp.toPx() }
                     Row(
@@ -345,9 +520,13 @@ fun SettingsScreen(
                 }
             }
 
-            // Default Compression
+            // Default Compression (collapsed by default)
             item {
-                SettingsCard(title = localized(lang, "Export & Compression", "এক্সপোর্ট ও কমপ্রেশন")) {
+                CollapsibleSettingsCard(
+                    title = localized(lang, "Export & Compression", "এক্সপোর্ট ও কমপ্রেশন"),
+                    subtitle = if (lang == AppLanguage.BENGALI) preferences.defaultCompression.labelBn else preferences.defaultCompression.labelEn,
+                    testTag = "settings_section_compression"
+                ) {
                     Text(
                         localized(lang, "Default compression preset", "ডিফল্ট কমপ্রেশন মান"),
                         style = MaterialTheme.typography.labelLarge
@@ -367,15 +546,23 @@ fun SettingsScreen(
                 }
             }
 
-            // Security / PIN Vault
+            // Security / PIN Vault (collapsed by default)
             item {
-                SettingsCard(title = localized(lang, "Security Vault (PIN Lock)", "সুরক্ষা ভল্ট (PIN লক)")) {
+                CollapsibleSettingsCard(
+                    title = localized(lang, "Security Vault (PIN Lock)", "সুরক্ষা ভল্ট (PIN লক)"),
+                    subtitle = if (preferences.hasPin) localized(lang, "Enabled", "চালু") else localized(lang, "Off", "বন্ধ"),
+                    testTag = "settings_section_security"
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Column {
                                 Text(
@@ -409,9 +596,13 @@ fun SettingsScreen(
                 }
             }
 
-            // Storage
+            // Storage (collapsed by default)
             item {
-                SettingsCard(title = localized(lang, "Storage & Cache", "স্টোরেজ ও ক্যাশ")) {
+                CollapsibleSettingsCard(
+                    title = localized(lang, "Storage & Cache", "স্টোরেজ ও ক্যাশ"),
+                    subtitle = formatFileSize(storageBytes),
+                    testTag = "settings_section_storage"
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -448,17 +639,17 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        androidx.compose.foundation.Image(
-                            painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.ic_launcher_talgol_fg),
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_launcher_talgol_fg),
                             contentDescription = "TalGol PDF icon",
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(RoundedCornerShape(10.dp))
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("TalGol PDF v1.0", style = MaterialTheme.typography.titleSmall)
+                            Text("TalGol PDF v1.2", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "Full-featured local PDF reader, editor, annotator, organizer, signer, redactor, compressor, and Gemini AI assistant. Zero third-party ads or subscriptions.",
+                                "Full-featured local PDF reader, editor, annotator, organizer, signer, redactor, compressor, and AI assistant. Zero third-party ads or subscriptions.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -484,6 +675,28 @@ fun SettingsScreen(
         )
     }
 
+    if (showAddStamp) {
+        AddStampDialog(
+            onDismiss = { showAddStamp = false },
+            onSave = { newStamp ->
+                onAddStamp(newStamp)
+                showAddStamp = false
+            }
+        )
+    }
+
+    editingNoteBoxState?.let { (initialStyle, isNew) ->
+        NoteBoxStyleEditorDialog(
+            initialStyle = initialStyle,
+            isCreatingNew = isNew,
+            onDismiss = { editingNoteBoxState = null },
+            onSave = { saved ->
+                onSaveNoteBoxStyle(saved, isNew)
+                editingNoteBoxState = null
+            }
+        )
+    }
+
     if (showSetPin) {
         PinDialog(
             title = if (preferences.hasPin) "Change Vault PIN" else "Set Vault PIN",
@@ -498,22 +711,176 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsCard(
+private fun CollapsibleSettingsCard(
     title: String,
+    subtitle: String? = null,
+    initiallyExpanded: Boolean = false,
+    testTag: String = "",
     content: @Composable () -> Unit
 ) {
+    var expanded by remember { mutableStateOf(initiallyExpanded) }
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        label = "settings_chevron_rotation"
+    )
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (!subtitle.isNullOrBlank() && !expanded) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Filled.ExpandMore,
+                        contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .rotate(rotation)
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                    Spacer(Modifier.height(2.dp))
+                    content()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StampPreviewRow(
+    stamp: CustomStampItem,
+    onDelete: () -> Unit
+) {
+    val accent = Color(stamp.colorArgb.toInt()).copy(alpha = stamp.opacity.coerceIn(0.2f, 1f))
+    var thumb by remember(stamp.imagePath) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(stamp.imagePath, stamp.isImage) {
+        thumb = if (stamp.isImage && stamp.imagePath.isNotBlank()) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val f = File(stamp.imagePath)
+                    if (!f.exists()) return@runCatching null
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(f.absolutePath, bounds)
+                    var sample = 1
+                    while (max(bounds.outWidth / sample, bounds.outHeight / sample) > 192) sample *= 2
+                    BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+                        ?.asImageBitmap()
+                }.getOrNull()
+            }
+        } else null
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
+            Box(
+                modifier = Modifier
+                    .width(96.dp)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.White),
+                contentAlignment = Alignment.Center
+            ) {
+                val bmp = thumb
+                if (stamp.isImage && bmp != null) {
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = stamp.label,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(4.dp)
+                    )
+                } else if (stamp.isImage) {
+                    Icon(
+                        imageVector = Icons.Filled.Verified,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                } else {
+                    Text(
+                        text = stamp.text.ifBlank { stamp.label },
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 6.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = stamp.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (stamp.isImage) "Image stamp" else "Text stamp",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = "Delete stamp",
+                    tint = MaterialTheme.colorScheme.error
+                )
+            }
         }
     }
 }
@@ -530,7 +897,7 @@ fun SignaturePreviewRow(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = Color.White,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
