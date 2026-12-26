@@ -481,8 +481,9 @@ fun PdfEditorScreen(
         annotationsMap.values.flatten().any { it.type == AnnotationType.REDACTION }
     }
 
-    // Show floating tool options overlay only for tools that need options (hide for VIEW, NOTE, VOICE)
+    // Show floating tool options overlay only for tools that need options (hide for VIEW, TEXT, NOTE, VOICE)
     val showToolOptionsOverlay = activeTool != EditorTool.VIEW &&
+        activeTool != EditorTool.TEXT_BOX &&
         activeTool != EditorTool.STICKY_NOTE &&
         activeTool != EditorTool.VOICE
 

@@ -19,3 +19,19 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Preserve Room entities, DAOs, and generated database classes
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class * { *; }
+-dontwarn androidx.room.paging.**
+
+# Preserve app data models & annotation/attachment metadata
+-keep class com.example.model.** { *; }
+-keep class com.example.data.local.** { *; }
+
+# Keep Firebase AI / Ktor / Coroutines / ML Kit safe under R8
+-dontwarn com.google.firebase.**
+-dontwarn io.ktor.**
+-dontwarn org.slf4j.**
+-dontwarn javax.annotation.**
+
