@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Circle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.FolderOpen
@@ -321,6 +320,12 @@ fun FontManagerDialog(
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                             )
                         }
+                        CloseCrossButton(
+                            onClick = onDismiss,
+                            tint = MaterialTheme.colorScheme.primary,
+                            contentDescription = "Close font manager",
+                            modifier = Modifier.testTag("close_font_manager_button")
+                        )
                     }
 
                     Button(
@@ -407,29 +412,6 @@ fun FontManagerDialog(
                         )
                     }
                 }
-            }
-
-            // Floating X close button
-            val accent = MaterialTheme.colorScheme.primary
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .minimumInteractiveComponentSize()
-                    .size(34.dp)
-                    .shadow(6.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(lightenColor(accent, 0.2f), accent)))
-                    .border(2.dp, Color.White, CircleShape)
-                    .clickable(onClick = onDismiss)
-                    .testTag("close_font_manager_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Close font manager",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
             }
         }
     }
@@ -790,10 +772,11 @@ fun AddAttachmentDialog(
                         .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Row 1: Kind switcher pills (Image | Video | Audio | Link)
+                    // Row 1: Kind switcher pills (Image | Video | Audio | Link) + bare ✘ close
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         AttachmentKind.entries.forEach { k ->
                             val isSel = k == kind
@@ -839,6 +822,12 @@ fun AddAttachmentDialog(
                                 }
                             }
                         }
+                        CloseCrossButton(
+                            onClick = onDismiss,
+                            tint = solidAccent,
+                            contentDescription = "Close attachment dialog",
+                            modifier = Modifier.testTag("close_attach_dialog_button")
+                        )
                     }
 
                     // Row 2: Picker button OR Link input (link text never appears on PDF!)
@@ -1049,28 +1038,6 @@ fun AddAttachmentDialog(
                         }
                     }
                 }
-            }
-
-            // Floating close (X) button
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .minimumInteractiveComponentSize()
-                    .size(34.dp)
-                    .shadow(6.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(accentLight, solidAccent)))
-                    .border(2.dp, Color.White, CircleShape)
-                    .clickable(onClick = onDismiss)
-                    .testTag("close_attach_dialog_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Close attachment dialog",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
             }
         }
     }

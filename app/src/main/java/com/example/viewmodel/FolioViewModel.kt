@@ -395,6 +395,14 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepo.setDefaultCommentShowCircle(showCircle) }
     }
 
+    fun setDefaultVoiceColor(colorArgb: Long) {
+        viewModelScope.launch { prefsRepo.setDefaultVoiceColor(colorArgb) }
+    }
+
+    fun setDefaultVoiceSizeRatio(ratio: Float) {
+        viewModelScope.launch { prefsRepo.setDefaultVoiceSizeRatio(ratio) }
+    }
+
     fun setDefaultVoiceShowCircle(showCircle: Boolean) {
         viewModelScope.launch { prefsRepo.setDefaultVoiceShowCircle(showCircle) }
     }

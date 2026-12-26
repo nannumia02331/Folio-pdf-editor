@@ -16,6 +16,7 @@ import com.example.model.CommentIconStyle
 import com.example.model.CompressionPreset
 import com.example.model.ReadingTheme
 import com.example.model.ThemeMode
+import com.example.model.VoiceBadgeColors
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.security.MessageDigest
@@ -32,6 +33,8 @@ data class UserPreferences(
     val defaultCommentColorArgb: Long = CommentBadgeColors.first(),
     val defaultCommentSizeRatio: Float = 0.062f,
     val defaultCommentShowCircle: Boolean = true,
+    val defaultVoiceColorArgb: Long = VoiceBadgeColors.first(),
+    val defaultVoiceSizeRatio: Float = 0.09f,
     val defaultVoiceShowCircle: Boolean = true,
     val defaultTextFontPath: String = "",
     val defaultCommentFontPath: String = "",
@@ -50,6 +53,8 @@ class PreferencesRepository(private val context: Context) {
         val COMMENT_COLOR = longPreferencesKey("comment_color")
         val COMMENT_SIZE = floatPreferencesKey("comment_size_ratio")
         val COMMENT_SHOW_CIRCLE = booleanPreferencesKey("comment_show_circle")
+        val VOICE_COLOR = longPreferencesKey("voice_color")
+        val VOICE_SIZE = floatPreferencesKey("voice_size_ratio")
         val VOICE_SHOW_CIRCLE = booleanPreferencesKey("voice_show_circle")
         val TEXT_FONT_PATH = stringPreferencesKey("text_font_path")
         val COMMENT_FONT_PATH = stringPreferencesKey("comment_font_path")
@@ -73,6 +78,8 @@ class PreferencesRepository(private val context: Context) {
             defaultCommentColorArgb = prefs[Keys.COMMENT_COLOR] ?: CommentBadgeColors.first(),
             defaultCommentSizeRatio = (prefs[Keys.COMMENT_SIZE] ?: 0.062f).coerceIn(0.022f, 0.18f),
             defaultCommentShowCircle = prefs[Keys.COMMENT_SHOW_CIRCLE] ?: true,
+            defaultVoiceColorArgb = prefs[Keys.VOICE_COLOR] ?: VoiceBadgeColors.first(),
+            defaultVoiceSizeRatio = (prefs[Keys.VOICE_SIZE] ?: 0.09f).coerceIn(0.028f, 0.28f),
             defaultVoiceShowCircle = prefs[Keys.VOICE_SHOW_CIRCLE] ?: true,
             defaultTextFontPath = prefs[Keys.TEXT_FONT_PATH].orEmpty(),
             defaultCommentFontPath = prefs[Keys.COMMENT_FONT_PATH].orEmpty(),
@@ -112,6 +119,14 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setDefaultCommentShowCircle(showCircle: Boolean) {
         context.folioDataStore.edit { it[Keys.COMMENT_SHOW_CIRCLE] = showCircle }
+    }
+
+    suspend fun setDefaultVoiceColor(colorArgb: Long) {
+        context.folioDataStore.edit { it[Keys.VOICE_COLOR] = colorArgb }
+    }
+
+    suspend fun setDefaultVoiceSizeRatio(ratio: Float) {
+        context.folioDataStore.edit { it[Keys.VOICE_SIZE] = ratio.coerceIn(0.028f, 0.28f) }
     }
 
     suspend fun setDefaultVoiceShowCircle(showCircle: Boolean) {

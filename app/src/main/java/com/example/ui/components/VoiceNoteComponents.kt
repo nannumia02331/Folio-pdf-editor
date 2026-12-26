@@ -40,7 +40,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
@@ -232,7 +231,7 @@ fun AudioNoteOverlayLayer(
             }
 
             val diameterPx = (localSize * pageSizePx.width).coerceIn(
-                with(density) { 16.dp.toPx() },
+                with(density) { 12.dp.toPx() },
                 pageSizePx.width * 0.32f
             )
             val halfPx = diameterPx / 2f
@@ -323,6 +322,148 @@ fun VoiceColorPickerRow(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun VoiceOpacitySliderRow(
+    opacity: Float,
+    accentColor: Color,
+    onOpacityChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val solidAccent = remember(accentColor) { accentColor.copy(alpha = 1f) }
+    var localOpacity by remember { mutableFloatStateOf(opacity.coerceIn(0.05f, 1f)) }
+    LaunchedEffect(opacity) {
+        localOpacity = opacity.coerceIn(0.05f, 1f)
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Opacity",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+            )
+            Text(
+                text = "${(localOpacity * 100f).roundToInt()}%",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = solidAccent
+            )
+        }
+        Slider(
+            value = localOpacity,
+            onValueChange = {
+                localOpacity = it
+                onOpacityChange(it)
+            },
+            onValueChangeFinished = { onOpacityChange(localOpacity) },
+            valueRange = 0.05f..1f,
+            colors = SliderDefaults.colors(
+                thumbColor = solidAccent,
+                activeTrackColor = solidAccent
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("voice_opacity_slider")
+        )
+    }
+}
+
+@Composable
+fun VoiceSizeSliderRow(
+    sizeRatio: Float,
+    accentColor: Color,
+    onSizeChange: (Float) -> Unit,
+    showCircle: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val minR = 0.028f
+    val maxR = 0.28f
+    var localRatio by remember { mutableFloatStateOf(sizeRatio.coerceIn(minR, maxR)) }
+    LaunchedEffect(sizeRatio) {
+        localRatio = sizeRatio.coerceIn(minR, maxR)
+    }
+    val density = LocalDensity.current
+    val previewPx = with(density) { (16f + ((localRatio - minR) / (maxR - minR)) * 40f).dp.toPx() }
+    val pct = (((localRatio - minR) / (maxR - minR)) * 100f).roundToInt().coerceIn(0, 100)
+    val solidAccent = remember(accentColor) { accentColor.copy(alpha = 1f) }
+    val step = (maxR - minR) * 0.05f
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Icon Size",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                )
+                Text(
+                    text = "$pct%",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = solidAccent
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = {
+                        val next = (localRatio - step).coerceIn(minR, maxR)
+                        localRatio = next
+                        onSizeChange(next)
+                    },
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text("−", style = MaterialTheme.typography.titleMedium, color = solidAccent)
+                }
+                Slider(
+                    value = localRatio,
+                    onValueChange = { localRatio = it },
+                    onValueChangeFinished = { onSizeChange(localRatio) },
+                    valueRange = minR..maxR,
+                    colors = SliderDefaults.colors(
+                        thumbColor = solidAccent,
+                        activeTrackColor = solidAccent
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("voice_size_slider")
+                )
+                TextButton(
+                    onClick = {
+                        val next = (localRatio + step).coerceIn(minR, maxR)
+                        localRatio = next
+                        onSizeChange(next)
+                    },
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text("+", style = MaterialTheme.typography.titleMedium, color = solidAccent)
+                }
+            }
+        }
+        Box(
+            modifier = Modifier.size(58.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            ColorfulVoiceBadge(
+                color = accentColor,
+                sizePx = previewPx,
+                showCircle = showCircle
+            )
         }
     }
 }
@@ -471,12 +612,17 @@ fun AddVoiceNoteDialog(
                         .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Row 1: Segmented Pill Switch (Record starts/stops directly when in Record mode!)
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth()
+                    // Row 1: Segmented Pill Switch + bare ✘ close (Record starts/stops directly when in Record mode!)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.weight(1f)
+                        ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -577,6 +723,16 @@ fun AddVoiceNoteDialog(
                                 }
                             }
                         }
+                        }
+                        CloseCrossButton(
+                            onClick = {
+                                if (isRecording) recorder.cancelRecording()
+                                onDismiss()
+                            },
+                            tint = solidAccent,
+                            contentDescription = "Close voice dialog",
+                            modifier = Modifier.testTag("close_voice_dialog_button")
+                        )
                     }
 
                     // Row 2: Color swatches + Circle/Icon-only toggle
@@ -655,7 +811,7 @@ fun AddVoiceNoteDialog(
                                 onValueChange = { alpha ->
                                     selectedColorArgb = withColorAlpha(selectedColorArgb, alpha)
                                 },
-                                valueRange = 0.15f..1f,
+                                valueRange = 0.05f..1f,
                                 colors = SliderDefaults.colors(
                                     thumbColor = solidAccent,
                                     activeTrackColor = solidAccent
@@ -787,31 +943,6 @@ fun AddVoiceNoteDialog(
                     }
                 }
             }
-
-            // Floating circular close (X) badge overlapping top-right corner
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .minimumInteractiveComponentSize()
-                    .size(34.dp)
-                    .shadow(6.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(accentLight, solidAccent)))
-                    .border(2.dp, Color.White, CircleShape)
-                    .clickable {
-                        if (isRecording) recorder.cancelRecording()
-                        onDismiss()
-                    }
-                    .testTag("close_voice_dialog_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Close voice dialog",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
         }
     }
 }
@@ -939,29 +1070,14 @@ fun VoicePlayerDialog(
                             tint = MaterialTheme.colorScheme.error
                         )
                     }
-                }
-            }
 
-            // Floating close (X) button at top-right corner
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .minimumInteractiveComponentSize()
-                    .size(32.dp)
-                    .shadow(6.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(accentLight, solidAccent)))
-                    .border(2.dp, Color.White, CircleShape)
-                    .clickable(onClick = onDismiss)
-                    .testTag("voice_player_close_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Close voice player",
-                    tint = Color.White,
-                    modifier = Modifier.size(17.dp)
-                )
+                    CloseCrossButton(
+                        onClick = onDismiss,
+                        tint = solidAccent,
+                        contentDescription = "Close voice player",
+                        modifier = Modifier.testTag("voice_player_close_button")
+                    )
+                }
             }
         }
     }

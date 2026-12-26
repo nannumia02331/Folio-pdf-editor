@@ -724,9 +724,11 @@ fun SignaturePadDialog(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text("Create Signature")
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close")
-                }
+                CloseCrossButton(
+                    onClick = onDismiss,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    contentDescription = "Close"
+                )
             }
         },
         text = {

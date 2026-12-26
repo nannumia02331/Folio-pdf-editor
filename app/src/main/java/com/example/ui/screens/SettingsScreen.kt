@@ -64,6 +64,7 @@ import com.example.model.formatFileSize
 import com.example.model.localized
 import com.example.model.withColorAlpha
 import com.example.pdf.AnnotationSerializer
+import com.example.ui.components.ColorfulVoiceBadge
 import com.example.ui.components.CommentColorPickerRow
 import com.example.ui.components.CommentIconPickerRow
 import com.example.ui.components.CommentOpacitySliderRow
@@ -72,6 +73,10 @@ import com.example.ui.components.IconShapeStyleToggle
 import com.example.ui.components.PinDialog
 import com.example.ui.components.SignaturePadDialog
 import com.example.ui.components.StylishCommentBadge
+import com.example.ui.components.VoiceColorPickerRow
+import com.example.ui.components.VoiceOpacitySliderRow
+import com.example.ui.components.VoiceSizeSliderRow
+import androidx.compose.ui.platform.LocalDensity
 
 @Composable
 fun SettingsScreen(
@@ -86,6 +91,9 @@ fun SettingsScreen(
     onSetCommentColor: (Long) -> Unit,
     onSetCommentSize: (Float) -> Unit,
     onSetCommentShowCircle: (Boolean) -> Unit = {},
+    onSetVoiceColor: (Long) -> Unit = {},
+    onSetVoiceSize: (Float) -> Unit = {},
+    onSetVoiceShowCircle: (Boolean) -> Unit = {},
     onSaveDrawnSignature: (String, List<List<NormalizedPoint>>, Long) -> Unit,
     onSaveTypedSignature: (String, String, Long) -> Unit,
     onDeleteSignature: (String) -> Unit,
@@ -273,6 +281,66 @@ fun SettingsScreen(
                         accentColor = Color(preferences.defaultCommentColorArgb.toInt()),
                         showCircle = preferences.defaultCommentShowCircle,
                         onSizeChange = onSetCommentSize
+                    )
+                }
+            }
+
+            // Default Voice Icon & Color
+            item {
+                SettingsCard(title = localized(lang, "Default Voice Icon", "ডিফল্ট ভয়েস আইকন")) {
+                    val density = LocalDensity.current
+                    val previewPx = with(density) { 42.dp.toPx() }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        ColorfulVoiceBadge(
+                            color = Color(preferences.defaultVoiceColorArgb.toInt()),
+                            sizePx = previewPx,
+                            showCircle = preferences.defaultVoiceShowCircle
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = localized(lang, "Voice Note Badge", "ভয়েস নোট আইকন"),
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = localized(
+                                    lang,
+                                    "Stays active for all new voice notes until you change it.",
+                                    "পরিবর্তন না করা পর্যন্ত সব নতুন ভয়েস নোটে এই আইকন থাকবে।"
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    VoiceColorPickerRow(
+                        selectedColorArgb = preferences.defaultVoiceColorArgb,
+                        onSelectColor = onSetVoiceColor
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    VoiceOpacitySliderRow(
+                        opacity = extractColorAlpha(preferences.defaultVoiceColorArgb),
+                        accentColor = Color(preferences.defaultVoiceColorArgb.toInt()),
+                        onOpacityChange = { alpha ->
+                            onSetVoiceColor(withColorAlpha(preferences.defaultVoiceColorArgb, alpha))
+                        }
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    IconShapeStyleToggle(
+                        showCircle = preferences.defaultVoiceShowCircle,
+                        accentColor = Color(preferences.defaultVoiceColorArgb.toInt()),
+                        onChangeShowCircle = onSetVoiceShowCircle
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    VoiceSizeSliderRow(
+                        sizeRatio = preferences.defaultVoiceSizeRatio,
+                        accentColor = Color(preferences.defaultVoiceColorArgb.toInt()),
+                        showCircle = preferences.defaultVoiceShowCircle,
+                        onSizeChange = onSetVoiceSize
                     )
                 }
             }

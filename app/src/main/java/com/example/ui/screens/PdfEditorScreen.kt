@@ -194,6 +194,8 @@ fun PdfEditorScreen(
     defaultCommentColorArgb: Long,
     defaultCommentSizeRatio: Float,
     defaultCommentShowCircle: Boolean = true,
+    defaultVoiceColorArgb: Long = VoiceBadgeColors.first(),
+    defaultVoiceSizeRatio: Float = 0.09f,
     defaultVoiceShowCircle: Boolean = true,
     defaultTextFontPath: String = "",
     defaultCommentFontPath: String = "",
@@ -202,6 +204,8 @@ fun PdfEditorScreen(
     onSelectDefaultCommentColor: (Long) -> Unit,
     onSelectDefaultCommentSize: (Float) -> Unit,
     onSelectDefaultCommentShowCircle: (Boolean) -> Unit = {},
+    onSelectDefaultVoiceColor: (Long) -> Unit = {},
+    onSelectDefaultVoiceSize: (Float) -> Unit = {},
     onSelectDefaultVoiceShowCircle: (Boolean) -> Unit = {},
     onSelectDefaultTextFontPath: (String) -> Unit = {},
     onSelectDefaultCommentFontPath: (String) -> Unit = {},
@@ -263,8 +267,6 @@ fun PdfEditorScreen(
     var selectedArrowStyle by remember { mutableStateOf(ArrowStyle.STRAIGHT) }
     var selectedStamp by remember { mutableStateOf(AvailableStamps.first()) }
     var selectedSignature by remember(signatures) { mutableStateOf(signatures.firstOrNull()) }
-    var selectedVoiceColorArgb by remember { mutableStateOf(VoiceBadgeColors.first()) }
-    var defaultVoiceSizeRatio by remember { mutableFloatStateOf(0.09f) }
     var customFonts by remember { mutableStateOf(CustomFontManager.listFonts(context)) }
 
     // Active Long-Press Move/Resize Selection (page-aware across continuous scroll)
@@ -1654,13 +1656,13 @@ fun PdfEditorScreen(
 
     addVoiceDialogAt?.let { (pageIdx, pt) ->
         AddVoiceNoteDialog(
-            initialColorArgb = selectedVoiceColorArgb,
+            initialColorArgb = defaultVoiceColorArgb,
             initialSizeRatio = defaultVoiceSizeRatio,
             initialShowCircle = defaultVoiceShowCircle,
             onDismiss = { addVoiceDialogAt = null },
             onSave = { audio, colorArgb, sizeRatio, showCircle, label ->
-                selectedVoiceColorArgb = colorArgb
-                defaultVoiceSizeRatio = sizeRatio
+                onSelectDefaultVoiceColor(colorArgb)
+                onSelectDefaultVoiceSize(sizeRatio)
                 onSelectDefaultVoiceShowCircle(showCircle)
                 val newNote = PdfAnnotation(
                     id = UUID.randomUUID().toString(),
