@@ -966,9 +966,10 @@ object PdfEngine {
                     val sx = ann.x1 * w
                     val sy = ann.y1 * h
                     val isSymbol = ann.text == "✓" || ann.text == "✘" || ann.text == "✕"
+                    val scaleFactor = (ann.fontSizeRatio / 0.032f).coerceIn(0.55f, 3.5f)
                     val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = rawColor
-                        textSize = if (isSymbol) w * 0.06f else max(11f, w * 0.03f)
+                        textSize = if (isSymbol) w * 0.06f * scaleFactor else max(11f, w * 0.03f * scaleFactor)
                         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                     }
                     if (isSymbol) {

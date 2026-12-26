@@ -217,7 +217,8 @@ fun AudioNoteOverlayLayer(
     onStartTransform: (String) -> Unit,
     onOpenPlayer: (PdfAnnotation) -> Unit,
     onUpdateNoteTransform: (noteId: String, newX: Float, newY: Float, newSizeRatio: Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isTalToolActive: Boolean = false
 ) {
     if (pageSizePx.width <= 1 || pageSizePx.height <= 1) return
     val haptic = LocalHapticFeedback.current
@@ -231,6 +232,8 @@ fun AudioNoteOverlayLayer(
             var localSize by remember(note.id, note.audioSizeRatio) {
                 mutableFloatStateOf(note.audioSizeRatio.coerceIn(0.028f, 0.28f))
             }
+            val currentIsTransforming by androidx.compose.runtime.rememberUpdatedState(isTransforming)
+            val currentOnStartTransform by androidx.compose.runtime.rememberUpdatedState(onStartTransform)
 
             val diameterPx = (localSize * pageSizePx.width).coerceIn(
                 with(density) { 12.dp.toPx() },
@@ -238,6 +241,7 @@ fun AudioNoteOverlayLayer(
             )
             val halfPx = diameterPx / 2f
             val baseColor = Color(note.colorArgb.toInt())
+            val canTransformNow = isTransforming || isTalToolActive
 
             Box(
                 modifier = Modifier
@@ -248,9 +252,12 @@ fun AudioNoteOverlayLayer(
                         )
                     }
                     .then(
-                        if (isTransforming) {
-                            Modifier.pointerInput(note.id, pageSizePx) {
+                        if (canTransformNow) {
+                            Modifier.pointerInput(note.id, pageSizePx, isTalToolActive) {
                                 detectTransformGestures { _, pan, zoom, _ ->
+                                    if (!currentIsTransforming) {
+                                        currentOnStartTransform(note.id)
+                                    }
                                     val nextX = (localX + pan.x / pageSizePx.width.coerceAtLeast(1))
                                         .coerceIn(0.03f, 0.97f)
                                     val nextY = (localY + pan.y / pageSizePx.height.coerceAtLeast(1))
@@ -264,9 +271,16 @@ fun AudioNoteOverlayLayer(
                             }
                         } else Modifier
                     )
-                    .pointerInput(note.id, isTransforming) {
+                    .pointerInput(note.id, isTransforming, isTalToolActive) {
                         detectTapGestures(
-                            onTap = { onOpenPlayer(note) },
+                            onTap = {
+                                if (isTalToolActive) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onStartTransform(note.id)
+                                } else {
+                                    onOpenPlayer(note)
+                                }
+                            },
                             onLongPress = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onStartTransform(note.id)
@@ -982,9 +996,7 @@ fun AddVoiceNoteDialog(
 @Composable
 fun VoicePlayerDialog(
     note: PdfAnnotation,
-    onDismiss: () -> Unit,
-    onUpdate: (updated: PdfAnnotation) -> Unit,
-    onDelete: () -> Unit
+    onDismiss: () -> Unit
 ) {
     var isPlaying by remember { mutableStateOf(false) }
     var progressMs by remember { mutableLongStateOf(0L) }
@@ -1033,7 +1045,7 @@ fun VoicePlayerDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp),
+                .padding(horizontal = 20.dp),
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(
@@ -1061,9 +1073,9 @@ fun VoicePlayerDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     SlimSlider(
                         value = progressMs.toFloat().coerceIn(0f, totalMs.coerceAtLeast(1L).toFloat()),
@@ -1102,24 +1114,169 @@ fun VoicePlayerDialog(
                             tint = Color.White
                         )
                     }
+                }
+            }
+        }
+    }
+}
 
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier.testTag("voice_player_delete_button")
+@Composable
+fun EditVoiceNoteDialog(
+    note: PdfAnnotation,
+    onDismiss: () -> Unit,
+    onSave: (updated: PdfAnnotation) -> Unit
+) {
+    var selectedColorArgb by remember(note.id) { mutableLongStateOf(note.colorArgb) }
+    var sizeRatio by remember(note.id) { mutableFloatStateOf(note.audioSizeRatio.coerceIn(0.028f, 0.28f)) }
+    var showCircle by remember(note.id) { mutableStateOf(note.showCircleBackground) }
+    var label by remember(note.id) { mutableStateOf(note.text) }
+
+    val selectedOpacity = extractColorAlpha(selectedColorArgb)
+    val selectedColor = Color(selectedColorArgb.toInt())
+    val solidAccent = selectedColor.copy(alpha = 1f)
+    val accentLight = remember(solidAccent) { lightenVoice(solidAccent, 0.2f) }
+    val sizePct = (((sizeRatio - 0.028f) / (0.28f - 0.028f)) * 100f).roundToInt().coerceIn(0, 100)
+    val currentRgb = stripColorAlpha(selectedColorArgb)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                width = 1.5.dp,
+                brush = Brush.linearGradient(listOf(solidAccent.copy(alpha = 0.72f), accentLight.copy(alpha = 0.48f)))
+            ),
+            tonalElevation = 6.dp,
+            shadowElevation = 14.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(solidAccent.copy(alpha = 0.11f), MaterialTheme.colorScheme.surface, accentLight.copy(alpha = 0.05f))
+                        )
+                    )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Brush.horizontalGradient(listOf(solidAccent, accentLight, solidAccent.copy(alpha = 0.7f))))
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.DeleteOutline,
-                            contentDescription = "Delete voice note",
-                            tint = MaterialTheme.colorScheme.error
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ColorfulVoiceBadge(
+                                color = selectedColor,
+                                sizePx = with(LocalDensity.current) { 30.dp.toPx() },
+                                showCircle = showCircle
+                            )
+                            Text(
+                                text = "Edit Voice Icon",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        CloseCrossButton(
+                            onClick = onDismiss,
+                            tint = solidAccent,
+                            contentDescription = "Close edit voice dialog"
                         )
                     }
 
-                    CloseCrossButton(
-                        onClick = onDismiss,
-                        tint = solidAccent,
-                        contentDescription = "Close voice player",
-                        modifier = Modifier.testTag("voice_player_close_button")
+                    VoiceColorPickerRow(
+                        selectedColorArgb = selectedColorArgb,
+                        onSelectColor = { selectedColorArgb = it },
+                        modifier = Modifier.fillMaxWidth()
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Size $sizePct%", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = solidAccent)
+                        SlimSlider(
+                            value = sizeRatio,
+                            onValueChange = { sizeRatio = it },
+                            valueRange = 0.028f..0.28f,
+                            activeColor = solidAccent,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Opacity ${(selectedOpacity * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        SlimSlider(
+                            value = selectedOpacity,
+                            onValueChange = { selectedColorArgb = withColorAlpha(currentRgb, it) },
+                            valueRange = 0.15f..1f,
+                            activeColor = solidAccent,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Surface(
+                            onClick = { showCircle = !showCircle },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (showCircle) solidAccent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, if (showCircle) solidAccent else MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text(
+                                text = if (showCircle) "Circle: On" else "Circle: Off",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (showCircle) solidAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(solidAccent)
+                                .clickable {
+                                    onSave(
+                                        note.copy(
+                                            colorArgb = selectedColorArgb,
+                                            audioSizeRatio = sizeRatio,
+                                            showCircleBackground = showCircle,
+                                            text = label.trim().ifBlank { "Voice Note" }
+                                        )
+                                    )
+                                }
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            Text("Save", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                        }
+                    }
                 }
             }
         }

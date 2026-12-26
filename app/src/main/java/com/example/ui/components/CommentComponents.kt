@@ -565,7 +565,8 @@ fun CommentOverlayLayer(
     onStartTransform: (String) -> Unit,
     onOpenComment: (PdfAnnotation) -> Unit,
     onUpdateCommentTransform: (commentId: String, newX: Float, newY: Float, newSizeRatio: Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isTalToolActive: Boolean = false
 ) {
     if (pageSizePx.width <= 1 || pageSizePx.height <= 1) return
     val density = LocalDensity.current
@@ -579,6 +580,8 @@ fun CommentOverlayLayer(
             var localSize by remember(note.id, note.commentSizeRatio) {
                 mutableFloatStateOf(note.commentSizeRatio.coerceIn(0.022f, 0.18f))
             }
+            val currentIsTransforming by androidx.compose.runtime.rememberUpdatedState(isTransforming)
+            val currentOnStartTransform by androidx.compose.runtime.rememberUpdatedState(onStartTransform)
             val iconStyle = remember(note.commentIcon) { CommentIconStyle.fromName(note.commentIcon) }
             val baseColor = Color(note.colorArgb.toInt())
 
@@ -588,6 +591,7 @@ fun CommentOverlayLayer(
             )
             val badgeDiameterDp = with(density) { diameterPx.toDp() }
             val badgeHalfPx = diameterPx / 2f
+            val canTransformNow = isTransforming || isTalToolActive
 
             Box(
                 modifier = Modifier
@@ -598,9 +602,12 @@ fun CommentOverlayLayer(
                         )
                     }
                     .then(
-                        if (isTransforming) {
-                            Modifier.pointerInput(note.id, pageSizePx) {
+                        if (canTransformNow) {
+                            Modifier.pointerInput(note.id, pageSizePx, isTalToolActive) {
                                 detectTransformGestures { _, pan, zoom, _ ->
+                                    if (!currentIsTransforming) {
+                                        currentOnStartTransform(note.id)
+                                    }
                                     val nextX = (localX + pan.x / pageSizePx.width.coerceAtLeast(1))
                                         .coerceIn(0.03f, 0.97f)
                                     val nextY = (localY + pan.y / pageSizePx.height.coerceAtLeast(1))
@@ -614,9 +621,16 @@ fun CommentOverlayLayer(
                             }
                         } else Modifier
                     )
-                    .pointerInput(note.id, isTransforming) {
+                    .pointerInput(note.id, isTransforming, isTalToolActive) {
                         detectTapGestures(
-                            onTap = { onOpenComment(note) },
+                            onTap = {
+                                if (isTalToolActive) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onStartTransform(note.id)
+                                } else {
+                                    onOpenComment(note)
+                                }
+                            },
                             onLongPress = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onStartTransform(note.id)
@@ -1268,54 +1282,8 @@ fun AddCommentDialog(
 @Composable
 fun CommentViewerDialog(
     note: PdfAnnotation,
-    pageNumber: Int,
-    onSelectDefaultIcon: (CommentIconStyle) -> Unit,
-    onSelectDefaultColor: (Long) -> Unit,
-    onSelectDefaultSize: (Float) -> Unit,
-    onDismiss: () -> Unit,
-    onUpdate: (updated: PdfAnnotation) -> Unit,
-    onDelete: () -> Unit,
-    onSelectDefaultShowCircle: (Boolean) -> Unit = {},
-    availableFonts: List<CustomFontItem> = emptyList(),
-    onSelectDefaultFontPath: (String) -> Unit = {}
+    onDismiss: () -> Unit
 ) {
-    var isEditing by remember(note.id) { mutableStateOf(false) }
-
-    if (isEditing) {
-        AddCommentDialog(
-            pageNumber = pageNumber,
-            defaultIcon = CommentIconStyle.fromName(note.commentIcon),
-            defaultColorArgb = note.colorArgb,
-            defaultSizeRatio = note.commentSizeRatio.coerceIn(0.022f, 0.18f),
-            defaultShowCircle = note.showCircleBackground,
-            defaultFontPath = note.fontPath,
-            availableFonts = availableFonts,
-            initialText = note.text,
-            initialNoteImagePath = note.noteImagePath,
-            confirmLabel = "Save",
-            onSelectDefaultIcon = onSelectDefaultIcon,
-            onSelectDefaultColor = onSelectDefaultColor,
-            onSelectDefaultSize = onSelectDefaultSize,
-            onSelectDefaultShowCircle = onSelectDefaultShowCircle,
-            onSelectDefaultFontPath = onSelectDefaultFontPath,
-            onDismiss = { isEditing = false },
-            onSave = { updatedText, icon, colorArgb, sizeRatio, showCircle, fontPath, updatedImgPath ->
-                onUpdate(
-                    note.copy(
-                        text = updatedText,
-                        noteImagePath = updatedImgPath,
-                        commentIcon = icon.name,
-                        colorArgb = colorArgb,
-                        commentSizeRatio = sizeRatio,
-                        showCircleBackground = showCircle,
-                        fontPath = fontPath
-                    )
-                )
-                isEditing = false
-            }
-        )
-        return
-    }
 
     val solidAccent = Color(note.colorArgb.toInt()).copy(alpha = 1f)
     val accentLight = remember(solidAccent) { lighten(solidAccent, 0.25f) }
@@ -1499,7 +1467,7 @@ fun CommentViewerDialog(
                     }
 
                     else -> {
-                        // Plain styled comment text
+                        // Plain styled comment text (tap outside to close; edit/delete live in the long-press/Tal overlay)
                         Text(
                             text = note.text,
                             style = MaterialTheme.typography.bodyLarge.copy(
@@ -1509,70 +1477,11 @@ fun CommentViewerDialog(
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 36.dp, max = 240.dp)
+                                .heightIn(min = 42.dp, max = 280.dp)
                                 .verticalScroll(rememberScrollState())
-                                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)
+                                .padding(horizontal = 14.dp, vertical = 14.dp)
                         )
                     }
-                }
-
-                HorizontalDivider(
-                    color = solidAccent.copy(alpha = 0.2f),
-                    modifier = Modifier.padding(horizontal = 10.dp)
-                )
-
-                // Bottom-right action icons: Edit | Delete | ✘
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 8.dp, end = 4.dp, top = 0.dp, bottom = 0.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { isEditing = true },
-                        modifier = Modifier.testTag("comment_viewer_edit_button")
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(solidAccent.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Edit,
-                                contentDescription = "Edit comment",
-                                tint = solidAccent,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier.testTag("comment_viewer_delete_button")
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.error.copy(alpha = 0.10f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.DeleteOutline,
-                                contentDescription = "Delete comment",
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                    CloseCrossButton(
-                        onClick = onDismiss,
-                        tint = solidAccent.copy(alpha = 0.9f),
-                        contentDescription = "Close comment",
-                        modifier = Modifier.testTag("comment_viewer_close_button")
-                    )
                 }
             }
         }

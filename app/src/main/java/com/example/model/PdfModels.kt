@@ -61,6 +61,7 @@ data class CustomFontItem(
 
 enum class EditorTool(val labelEn: String, val labelBn: String) {
     VIEW("View", "দেখুন"),
+    TAL("Tal", "তাল"),
     INK("Pen", "কলম"),
     HIGHLIGHT("Highlight", "হাইলাইট"),
     UNDERLINE("Underline", "আন্ডারলাইন"),

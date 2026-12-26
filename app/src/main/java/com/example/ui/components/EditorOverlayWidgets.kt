@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -64,6 +65,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
@@ -283,9 +285,11 @@ fun CompactAddTextDialog(
     initialStyle: TextBoxStyle,
     onDismiss: () -> Unit,
     onPlace: (text: String, style: TextBoxStyle) -> Unit,
-    availableFonts: List<CustomFontItem> = emptyList()
+    availableFonts: List<CustomFontItem> = emptyList(),
+    initialText: String = "",
+    confirmLabel: String = "Place"
 ) {
-    var text by remember { mutableStateOf("") }
+    var text by remember(initialText) { mutableStateOf(initialText) }
     var activeTab by remember { mutableStateOf(TextDialogTab.TEXT) }
     var chosenColor by remember(initialStyle.color) { mutableStateOf(initialStyle.color) }
     var chosenOpacity by remember(initialStyle.opacity) { mutableFloatStateOf(initialStyle.opacity.coerceIn(0.15f, 1f)) }
@@ -750,7 +754,7 @@ fun CompactAddTextDialog(
                                     tint = Color.White,
                                     modifier = Modifier.size(14.dp)
                                 )
-                                Text("Place", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                                Text(confirmLabel, color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                             }
                         }
                     }
@@ -902,68 +906,482 @@ fun BadgeTransformBar(
     onScaleUp: () -> Unit,
     onDelete: (() -> Unit)?,
     onDone: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accentColor: Color = Color(0xFFE05219),
+    itemIcon: ImageVector? = null,
+    onEdit: (() -> Unit)? = null,
+    shapeHint: String? = null
 ) {
+    val talCoral = Color(0xFFE05219)
+    val talGold = Color(0xFFFFA000)
+    val talEmerald = Color(0xFF1E7E63)
+    val solidAccent = accentColor.copy(alpha = 1f)
+    val accentLight = remember(solidAccent) { lightenAccent(solidAccent, 0.28f) }
+
     Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-        tonalElevation = 6.dp,
-        shadowElevation = 10.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(end = 2.dp)
-            )
-            TextButton(
-                onClick = onScaleDown,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Text("−", style = MaterialTheme.typography.titleMedium)
-            }
-            if (percentText != null) {
-                Text(
-                    text = percentText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        tonalElevation = 8.dp,
+        shadowElevation = 14.dp,
+        border = BorderStroke(
+            width = 1.5.dp,
+            brush = Brush.horizontalGradient(
+                listOf(
+                    talCoral.copy(alpha = 0.85f),
+                    solidAccent.copy(alpha = 0.9f),
+                    talGold.copy(alpha = 0.85f),
+                    talEmerald.copy(alpha = 0.78f)
                 )
-            }
-            TextButton(
-                onClick = onScaleUp,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Text("+", style = MaterialTheme.typography.titleMedium)
-            }
-            if (onDelete != null) {
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.testTag("transform_delete_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.DeleteOutline,
-                        contentDescription = "Delete selected item",
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(19.dp)
+            )
+        ),
+        modifier = modifier.padding(horizontal = 10.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            solidAccent.copy(alpha = 0.14f),
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                            talGold.copy(alpha = 0.06f)
+                        )
                     )
+                )
+        ) {
+            // Signature TalGol PDF warm gradient top accent strip
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(talCoral, talGold, solidAccent, talEmerald)
+                        )
+                    )
+            )
+            Row(
+                modifier = Modifier.padding(start = 8.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                // Tinted item badge + concise label
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(solidAccent, accentLight)
+                            )
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.75f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (itemIcon != null) {
+                        Icon(
+                            imageVector = itemIcon,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+                Column(
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(end = 4.dp)
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                    val subText = shapeHint ?: percentText
+                    if (subText != null) {
+                        Text(
+                            text = subText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = solidAccent,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                // Compact divider
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(22.dp)
+                        .background(solidAccent.copy(alpha = 0.22f))
+                )
+
+                // − / + Resize pair
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = ripple(bounded = false, radius = 20.dp),
+                            onClick = onScaleDown
+                        )
+                        .testTag("transform_scale_down"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(solidAccent.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "−",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = solidAccent
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = ripple(bounded = false, radius = 20.dp),
+                            onClick = onScaleUp
+                        )
+                        .testTag("transform_scale_up"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(solidAccent.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "+",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = solidAccent
+                        )
+                    }
+                }
+
+                // Thematic Edit Action
+                if (onEdit != null) {
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier.testTag("transform_edit_button")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(talEmerald.copy(alpha = 0.18f), solidAccent.copy(alpha = 0.14f))
+                                    )
+                                )
+                                .border(1.dp, talEmerald.copy(alpha = 0.38f), RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Edit,
+                                contentDescription = "Edit selected item",
+                                tint = talEmerald,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Thematic Delete Action
+                if (onDelete != null) {
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.testTag("transform_delete_button")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f))
+                                .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.32f), RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.DeleteOutline,
+                                contentDescription = "Delete selected item",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Vibrant Done Check pill
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = ripple(bounded = false, radius = 22.dp),
+                            onClick = onDone
+                        )
+                        .testTag("lock_badge_done_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(talCoral, talGold)
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = "Done",
+                            tint = Color.White,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
                 }
             }
-            Button(
-                onClick = onDone,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier.testTag("lock_badge_done_button")
+        }
+    }
+}
+
+@Composable
+fun EditShapeDialog(
+    title: String,
+    initialColor: Color,
+    initialOpacity: Float,
+    initialStrokeRatio: Float,
+    initialFilled: Boolean,
+    initialFillOpacity: Float,
+    initialCornerRadius: Float,
+    supportsFill: Boolean,
+    supportsCornerRadius: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (
+        color: Color,
+        opacity: Float,
+        strokeRatio: Float,
+        isFilled: Boolean,
+        fillOpacity: Float,
+        cornerRadius: Float
+    ) -> Unit
+) {
+    var chosenColor by remember { mutableStateOf(initialColor) }
+    var opacity by remember { mutableFloatStateOf(initialOpacity.coerceIn(0.1f, 1f)) }
+    var strokeRatio by remember { mutableFloatStateOf(initialStrokeRatio.coerceIn(0.001f, 0.024f)) }
+    var isFilled by remember { mutableStateOf(initialFilled) }
+    var fillOpacity by remember { mutableFloatStateOf(initialFillOpacity.coerceIn(0.05f, 1f)) }
+    var cornerRadius by remember { mutableFloatStateOf(initialCornerRadius.coerceIn(0f, 0.45f)) }
+
+    val solidAccent = chosenColor.copy(alpha = 1f)
+    val accentLight = remember(solidAccent) { lightenAccent(solidAccent, 0.24f) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                width = 1.5.dp,
+                brush = Brush.linearGradient(listOf(solidAccent.copy(alpha = 0.72f), accentLight.copy(alpha = 0.48f)))
+            ),
+            tonalElevation = 6.dp,
+            shadowElevation = 14.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(solidAccent.copy(alpha = 0.1f), MaterialTheme.colorScheme.surface, accentLight.copy(alpha = 0.04f))
+                        )
+                    )
             ) {
-                Text("Done", style = MaterialTheme.typography.labelMedium)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Brush.horizontalGradient(listOf(Color(0xFFE05219), Color(0xFFFFA000), solidAccent)))
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        CloseCrossButton(onClick = onDismiss, tint = solidAccent, contentDescription = "Close shape editor")
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        EditorSwatches.forEach { swatch ->
+                            val isSel = swatch.toArgb() == solidAccent.toArgb()
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                                    .border(
+                                        width = if (isSel) 2.5.dp else 1.dp,
+                                        color = if (isSel) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.7f),
+                                        shape = CircleShape
+                                    )
+                                    .clickable { chosenColor = swatch }
+                            )
+                        }
+                        ColorPickerCircleButton(
+                            currentColor = solidAccent,
+                            onColorPicked = { chosenColor = it },
+                            diameter = 28.dp,
+                            enforceMinTouchTarget = true,
+                            testTag = "edit_shape_color_picker"
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Stroke", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(46.dp))
+                        SlimSlider(
+                            value = strokeRatio,
+                            onValueChange = { strokeRatio = it },
+                            valueRange = 0.001f..0.024f,
+                            activeColor = solidAccent,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Alpha ${(opacity * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(64.dp))
+                        SlimSlider(
+                            value = opacity,
+                            onValueChange = { opacity = it },
+                            valueRange = 0.1f..1f,
+                            activeColor = solidAccent,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    if (supportsFill) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                onClick = { isFilled = !isFilled },
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isFilled) solidAccent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, if (isFilled) solidAccent else MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text(
+                                    text = if (isFilled) "Fill: On" else "Fill: Off",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isFilled) solidAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                            if (isFilled) {
+                                SlimSlider(
+                                    value = fillOpacity,
+                                    onValueChange = { fillOpacity = it },
+                                    valueRange = 0.05f..1f,
+                                    activeColor = solidAccent,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text("${(fillOpacity * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall, color = solidAccent)
+                            }
+                        }
+                    }
+
+                    if (supportsCornerRadius) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Radius", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(46.dp))
+                            SlimSlider(
+                                value = cornerRadius,
+                                onValueChange = { cornerRadius = it },
+                                valueRange = 0f..0.45f,
+                                activeColor = solidAccent,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Tip: Drag corners or edges to reshape freely.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(solidAccent)
+                                .clickable { onSave(chosenColor, opacity, strokeRatio, isFilled, fillOpacity, cornerRadius) }
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            Text("Apply", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                        }
+                    }
+                }
             }
         }
     }

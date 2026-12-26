@@ -35,12 +35,127 @@ import kotlin.math.sin
 val MovableAnnotationTypes = setOf(
     AnnotationType.RECTANGLE,
     AnnotationType.CIRCLE,
+    AnnotationType.REDACTION,
     AnnotationType.LINE,
     AnnotationType.UNDERLINE,
     AnnotationType.HIGHLIGHT,
     AnnotationType.STRIKETHROUGH,
-    AnnotationType.ARROW
+    AnnotationType.ARROW,
+    AnnotationType.TEXT_BOX,
+    AnnotationType.STAMP,
+    AnnotationType.SIGNATURE
 )
+
+enum class ShapeResizeHandle {
+    TOP_LEFT,
+    TOP,
+    TOP_RIGHT,
+    RIGHT,
+    BOTTOM_RIGHT,
+    BOTTOM,
+    BOTTOM_LEFT,
+    LEFT,
+    MOVE
+}
+
+fun isFreeformResizableShape(type: AnnotationType): Boolean =
+    type == AnnotationType.RECTANGLE ||
+        type == AnnotationType.CIRCLE ||
+        type == AnnotationType.REDACTION
+
+fun hitTestShapeHandle(
+    ann: PdfAnnotation,
+    pt: NormalizedPoint,
+    handleRadiusNorm: Float = 0.048f
+): ShapeResizeHandle? {
+    if (!isFreeformResizableShape(ann.type)) return null
+    val minX = min(ann.x1, ann.x2)
+    val maxX = max(ann.x1, ann.x2)
+    val minY = min(ann.y1, ann.y2)
+    val maxY = max(ann.y1, ann.y2)
+    val midX = (minX + maxX) / 2f
+    val midY = (minY + maxY) / 2f
+
+    // Corners first so small shapes still allow diagonal resizing easily
+    val handles = listOf(
+        ShapeResizeHandle.TOP_LEFT to NormalizedPoint(minX, minY),
+        ShapeResizeHandle.TOP_RIGHT to NormalizedPoint(maxX, minY),
+        ShapeResizeHandle.BOTTOM_LEFT to NormalizedPoint(minX, maxY),
+        ShapeResizeHandle.BOTTOM_RIGHT to NormalizedPoint(maxX, maxY),
+        ShapeResizeHandle.TOP to NormalizedPoint(midX, minY),
+        ShapeResizeHandle.BOTTOM to NormalizedPoint(midX, maxY),
+        ShapeResizeHandle.LEFT to NormalizedPoint(minX, midY),
+        ShapeResizeHandle.RIGHT to NormalizedPoint(maxX, midY)
+    )
+    var best: Pair<ShapeResizeHandle, Float>? = null
+    handles.forEach { (handle, pos) ->
+        val d = hypot(pt.x - pos.x, pt.y - pos.y)
+        if (d <= handleRadiusNorm && (best == null || d < best!!.second)) {
+            best = handle to d
+        }
+    }
+    if (best != null) return best!!.first
+
+    val pad = 0.025f
+    return if (pt.x in (minX - pad)..(maxX + pad) && pt.y in (minY - pad)..(maxY + pad)) {
+        ShapeResizeHandle.MOVE
+    } else null
+}
+
+fun resizeShapeByHandle(
+    ann: PdfAnnotation,
+    handle: ShapeResizeHandle,
+    dx: Float,
+    dy: Float
+): PdfAnnotation {
+    val minSize = 0.02f
+    var left = min(ann.x1, ann.x2)
+    var right = max(ann.x1, ann.x2)
+    var top = min(ann.y1, ann.y2)
+    var bottom = max(ann.y1, ann.y2)
+
+    when (handle) {
+        ShapeResizeHandle.MOVE -> {
+            val w = right - left
+            val h = bottom - top
+            val nextLeft = (left + dx).coerceIn(0f, (1f - w).coerceAtLeast(0f))
+            val nextTop = (top + dy).coerceIn(0f, (1f - h).coerceAtLeast(0f))
+            left = nextLeft
+            right = (nextLeft + w).coerceIn(0f, 1f)
+            top = nextTop
+            bottom = (nextTop + h).coerceIn(0f, 1f)
+        }
+        ShapeResizeHandle.TOP_LEFT -> {
+            left = (left + dx).coerceIn(0f, right - minSize)
+            top = (top + dy).coerceIn(0f, bottom - minSize)
+        }
+        ShapeResizeHandle.TOP -> {
+            top = (top + dy).coerceIn(0f, bottom - minSize)
+        }
+        ShapeResizeHandle.TOP_RIGHT -> {
+            right = (right + dx).coerceIn(left + minSize, 1f)
+            top = (top + dy).coerceIn(0f, bottom - minSize)
+        }
+        ShapeResizeHandle.RIGHT -> {
+            right = (right + dx).coerceIn(left + minSize, 1f)
+        }
+        ShapeResizeHandle.BOTTOM_RIGHT -> {
+            right = (right + dx).coerceIn(left + minSize, 1f)
+            bottom = (bottom + dy).coerceIn(top + minSize, 1f)
+        }
+        ShapeResizeHandle.BOTTOM -> {
+            bottom = (bottom + dy).coerceIn(top + minSize, 1f)
+        }
+        ShapeResizeHandle.BOTTOM_LEFT -> {
+            left = (left + dx).coerceIn(0f, right - minSize)
+            bottom = (bottom + dy).coerceIn(top + minSize, 1f)
+        }
+        ShapeResizeHandle.LEFT -> {
+            left = (left + dx).coerceIn(0f, right - minSize)
+        }
+    }
+    return ann.copy(x1 = left, y1 = top, x2 = right, y2 = bottom)
+}
 
 fun findAnnotationNear(list: List<PdfAnnotation>, pt: NormalizedPoint): PdfAnnotation? {
     return list.findLast { ann ->
@@ -81,8 +196,10 @@ fun findMovableAnnotationNear(list: List<PdfAnnotation>, pt: NormalizedPoint): P
                 distToSegment(pt.x, pt.y, ann.x1, ann.y1, ann.x2, ann.y2) < 0.045f
             AnnotationType.ARROW ->
                 isPointNearArrow(ann, pt)
-            AnnotationType.RECTANGLE, AnnotationType.CIRCLE ->
+            AnnotationType.RECTANGLE, AnnotationType.CIRCLE, AnnotationType.REDACTION, AnnotationType.SIGNATURE ->
                 isPointNearBoxOrLine(ann, pt)
+            AnnotationType.TEXT_BOX, AnnotationType.STAMP ->
+                hypot(ann.x1 + 0.06f - pt.x, ann.y1 - 0.02f - pt.y) < 0.095f
             else -> false
         }
     }
@@ -174,6 +291,19 @@ fun transformAnnotationByGesture(
                     y2 = newCy
                 )
             }
+        }
+        AnnotationType.TEXT_BOX -> {
+            val nextX = (ann.x1 + panNormX).coerceIn(0.01f, 0.94f)
+            val nextY = (ann.y1 + panNormY).coerceIn(0.02f, 0.99f)
+            val nextSize = (ann.fontSizeRatio * safeZoom).coerceIn(0.014f, 0.14f)
+            ann.copy(x1 = nextX, y1 = nextY, fontSizeRatio = nextSize)
+        }
+        AnnotationType.STAMP -> {
+            val nextX = (ann.x1 + panNormX).coerceIn(0.01f, 0.94f)
+            val nextY = (ann.y1 + panNormY).coerceIn(0.02f, 0.99f)
+            val curRatio = if (ann.fontSizeRatio > 0.01f) ann.fontSizeRatio else 0.032f
+            val nextSize = (curRatio * safeZoom).coerceIn(0.018f, 0.14f)
+            ann.copy(x1 = nextX, y1 = nextY, fontSizeRatio = nextSize)
         }
         AnnotationType.UNDERLINE, AnnotationType.STRIKETHROUGH -> {
             val cx = (ann.x1 + ann.x2) / 2f
@@ -426,11 +556,13 @@ fun DrawScope.drawAnnotationPreview(
         AnnotationType.STICKY_NOTE -> Unit
         AnnotationType.STAMP -> {
             val isSymbol = ann.text == "✓" || ann.text == "✘" || ann.text == "✕"
+            val scaleFactor = (ann.fontSizeRatio / 0.032f).coerceIn(0.55f, 3.5f)
+            val basePx = if (isSymbol) w * 0.06f * scaleFactor else max(14f, w * 0.032f * scaleFactor)
             val measured = textMeasurer.measure(
                 text = ann.text,
                 style = TextStyle(
                     color = baseColor,
-                    fontSize = ((if (isSymbol) w * 0.06f else max(14f, w * 0.032f)) / density).sp,
+                    fontSize = (basePx / density).sp,
                     fontWeight = FontWeight.Bold
                 )
             )
@@ -489,43 +621,84 @@ fun DrawScope.drawAnnotationPreview(
     }
 
     if (isSelectedForTransform) {
-        drawSelectionBounds(ann, w, h)
+        drawSelectionBounds(ann, w, h, textMeasurer)
     }
 }
 
-private fun DrawScope.drawSelectionBounds(ann: PdfAnnotation, w: Float, h: Float) {
+private fun DrawScope.drawSelectionBounds(
+    ann: PdfAnnotation,
+    w: Float,
+    h: Float,
+    textMeasurer: TextMeasurer
+) {
     val padPx = 10f
     val minX: Float
     val maxX: Float
     val minY: Float
     val maxY: Float
-    if ((ann.type == AnnotationType.HIGHLIGHT || ann.type == AnnotationType.INK) && ann.points.isNotEmpty()) {
-        val extra = max(8f, ann.strokeWidth * w * 0.5f)
-        minX = ann.points.minOf { it.x } * w - extra
-        maxX = ann.points.maxOf { it.x } * w + extra
-        minY = ann.points.minOf { it.y } * h - extra
-        maxY = ann.points.maxOf { it.y } * h + extra
-    } else {
-        val extraY = if (ann.type == AnnotationType.HIGHLIGHT) max(padPx, ann.strokeWidth * w * 0.55f) else padPx
-        minX = min(ann.x1, ann.x2) * w - padPx
-        maxX = max(ann.x1, ann.x2) * w + padPx
-        minY = min(ann.y1, ann.y2) * h - extraY
-        maxY = max(ann.y1, ann.y2) * h + extraY
+    when {
+        (ann.type == AnnotationType.HIGHLIGHT || ann.type == AnnotationType.INK) && ann.points.isNotEmpty() -> {
+            val extra = max(8f, ann.strokeWidth * w * 0.5f)
+            minX = ann.points.minOf { it.x } * w - extra
+            maxX = ann.points.maxOf { it.x } * w + extra
+            minY = ann.points.minOf { it.y } * h - extra
+            maxY = ann.points.maxOf { it.y } * h + extra
+        }
+        ann.type == AnnotationType.TEXT_BOX -> {
+            val fontFamily = CustomFontManager.loadComposeFontFamily(ann.fontPath) ?: FontFamily.Default
+            val textSizePx = (ann.fontSizeRatio * w).coerceAtLeast(10f)
+            val measured = textMeasurer.measure(
+                text = ann.text,
+                style = TextStyle(
+                    fontSize = (textSizePx / density).sp,
+                    fontWeight = if (ann.fontPath.isBlank()) FontWeight.Bold else FontWeight.Normal,
+                    fontFamily = fontFamily
+                )
+            )
+            minX = ann.x1 * w - textSizePx * 0.4f
+            maxX = ann.x1 * w + measured.size.width + textSizePx * 0.4f
+            minY = ann.y1 * h - measured.size.height - textSizePx * 0.25f
+            maxY = ann.y1 * h + textSizePx * 0.25f
+        }
+        ann.type == AnnotationType.STAMP -> {
+            val isSymbol = ann.text == "✓" || ann.text == "✘" || ann.text == "✕"
+            val scaleFactor = (ann.fontSizeRatio / 0.032f).coerceIn(0.55f, 3.5f)
+            val basePx = if (isSymbol) w * 0.06f * scaleFactor else max(14f, w * 0.032f * scaleFactor)
+            val measured = textMeasurer.measure(
+                text = ann.text,
+                style = TextStyle(fontSize = (basePx / density).sp, fontWeight = FontWeight.Bold)
+            )
+            minX = ann.x1 * w - 12f
+            maxX = ann.x1 * w + measured.size.width + 12f
+            minY = ann.y1 * h - measured.size.height - 8f
+            maxY = ann.y1 * h + 8f
+        }
+        else -> {
+            val extraY = if (ann.type == AnnotationType.HIGHLIGHT) max(padPx, ann.strokeWidth * w * 0.55f) else padPx
+            val pad = if (isFreeformResizableShape(ann.type)) 0f else padPx
+            minX = min(ann.x1, ann.x2) * w - pad
+            maxX = max(ann.x1, ann.x2) * w + pad
+            minY = min(ann.y1, ann.y2) * h - (if (isFreeformResizableShape(ann.type)) 0f else extraY)
+            maxY = max(ann.y1, ann.y2) * h + (if (isFreeformResizableShape(ann.type)) 0f else extraY)
+        }
     }
     val tl = Offset(minX, minY)
-    val sz = Size((maxX - minX).coerceAtLeast(24f), (maxY - minY).coerceAtLeast(24f))
+    val sz = Size((maxX - minX).coerceAtLeast(18f), (maxY - minY).coerceAtLeast(18f))
+    val accent = Color(0xFFE05219)
+    val secondaryAccent = CobaltTertiary
+
     drawRect(
-        color = CobaltTertiary.copy(alpha = 0.07f),
+        color = secondaryAccent.copy(alpha = 0.06f),
         topLeft = tl,
         size = sz
     )
     drawRect(
-        color = CobaltTertiary,
+        color = accent,
         topLeft = tl,
         size = sz,
         style = Stroke(
-            width = 2.5f,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+            width = 3f,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 7f), 0f)
         )
     )
     val corners = listOf(
@@ -535,7 +708,45 @@ private fun DrawScope.drawSelectionBounds(ann: PdfAnnotation, w: Float, h: Float
         Offset(tl.x + sz.width, tl.y + sz.height)
     )
     corners.forEach { c ->
-        drawCircle(color = Color.White, radius = 7.5f, center = c)
-        drawCircle(color = CobaltTertiary, radius = 5.5f, center = c)
+        drawCircle(color = Color.White, radius = 11f, center = c)
+        drawCircle(color = accent, radius = 7.5f, center = c)
+    }
+
+    // For Box, Oval, and Redaction draw crisp edge midpoint handles so users can freely stretch width & height!
+    if (isFreeformResizableShape(ann.type)) {
+        val midX = tl.x + sz.width / 2f
+        val midY = tl.y + sz.height / 2f
+        val pillW = 24f
+        val pillH = 9f
+        // Top & Bottom horizontal pill handles
+        listOf(Offset(midX, tl.y), Offset(midX, tl.y + sz.height)).forEach { p ->
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(p.x - pillW / 2f - 2f, p.y - pillH / 2f - 2f),
+                size = Size(pillW + 4f, pillH + 4f),
+                cornerRadius = CornerRadius(99f, 99f)
+            )
+            drawRoundRect(
+                color = secondaryAccent,
+                topLeft = Offset(p.x - pillW / 2f, p.y - pillH / 2f),
+                size = Size(pillW, pillH),
+                cornerRadius = CornerRadius(99f, 99f)
+            )
+        }
+        // Left & Right vertical pill handles
+        listOf(Offset(tl.x, midY), Offset(tl.x + sz.width, midY)).forEach { p ->
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(p.x - pillH / 2f - 2f, p.y - pillW / 2f - 2f),
+                size = Size(pillH + 4f, pillW + 4f),
+                cornerRadius = CornerRadius(99f, 99f)
+            )
+            drawRoundRect(
+                color = secondaryAccent,
+                topLeft = Offset(p.x - pillH / 2f, p.y - pillW / 2f),
+                size = Size(pillH, pillW),
+                cornerRadius = CornerRadius(99f, 99f)
+            )
+        }
     }
 }

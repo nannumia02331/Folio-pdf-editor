@@ -14,6 +14,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.res.painterResource
+import com.example.R
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -171,14 +174,21 @@ import com.example.ui.components.ColorPickerCircleButton
 import com.example.ui.components.CommentOverlayLayer
 import com.example.ui.components.CommentViewerDialog
 import com.example.ui.components.CompactAddTextDialog
+import com.example.ui.components.EditAttachmentDialog
+import com.example.ui.components.EditShapeDialog
+import com.example.ui.components.EditVoiceNoteDialog
 import com.example.ui.components.FontManagerDialog
 import com.example.ui.components.GoToPageDialog
 import com.example.ui.components.HighlightStylePickerRow
+import com.example.ui.components.ShapeResizeHandle
 import com.example.ui.components.SignaturePadDialog
 import com.example.ui.components.VoicePlayerDialog
 import com.example.ui.components.drawAnnotationPreview
 import com.example.ui.components.findAnnotationNear
 import com.example.ui.components.findMovableAnnotationNear
+import com.example.ui.components.hitTestShapeHandle
+import com.example.ui.components.isFreeformResizableShape
+import com.example.ui.components.resizeShapeByHandle
 import com.example.ui.components.toVector
 import com.example.ui.components.transformAnnotationByGesture
 import com.example.ui.theme.CobaltTertiary
@@ -386,10 +396,15 @@ fun PdfEditorScreen(
     var showTextDialogAt by remember { mutableStateOf<Pair<Int, NormalizedPoint>?>(null) }
     var showNoteDialogAt by remember { mutableStateOf<Pair<Int, NormalizedPoint>?>(null) }
     var viewingNote by remember { mutableStateOf<Pair<Int, PdfAnnotation>?>(null) }
+    var editingNote by remember { mutableStateOf<Pair<Int, PdfAnnotation>?>(null) }
     var showSigPad by remember { mutableStateOf(false) }
     var addVoiceDialogAt by remember { mutableStateOf<Pair<Int, NormalizedPoint>?>(null) }
     var playingVoiceNote by remember { mutableStateOf<Pair<Int, PdfAnnotation>?>(null) }
+    var editingVoiceNote by remember { mutableStateOf<Pair<Int, PdfAnnotation>?>(null) }
     var addAttachmentDialogAt by remember { mutableStateOf<Pair<Int, NormalizedPoint>?>(null) }
+    var editingAttachment by remember { mutableStateOf<Pair<Int, PdfAnnotation>?>(null) }
+    var editingTextAnn by remember { mutableStateOf<Pair<Int, PdfAnnotation>?>(null) }
+    var editingShapeAnn by remember { mutableStateOf<Pair<Int, PdfAnnotation>?>(null) }
 
     val textMeasurer = rememberTextMeasurer()
 
@@ -488,8 +503,9 @@ fun PdfEditorScreen(
         annotationsMap.values.flatten().any { it.type == AnnotationType.REDACTION }
     }
 
-    // Show floating tool options overlay only for tools that need options (hide for VIEW, TEXT, NOTE, VOICE)
+    // Show floating tool options overlay only for tools that need options (hide for VIEW, TAL, TEXT, NOTE, VOICE)
     val showToolOptionsOverlay = activeTool != EditorTool.VIEW &&
+        activeTool != EditorTool.TAL &&
         activeTool != EditorTool.TEXT_BOX &&
         activeTool != EditorTool.STICKY_NOTE &&
         activeTool != EditorTool.VOICE
@@ -637,7 +653,16 @@ fun PdfEditorScreen(
                     .map { "TOOL_${it.name}" } + listOf("FONT", "TOOL_ATTACHMENT", "AI")
             }
             fun resolveDockKeys(saved: List<String>): List<String> {
-                val valid = saved.filter { it in defaultDockKeys }.distinct()
+                val valid = saved.filter { it in defaultDockKeys }.distinct().toMutableList()
+                // Always place the Tal tool immediately after View when newly introduced
+                if ("TOOL_TAL" !in valid) {
+                    val viewIdx = valid.indexOf("TOOL_VIEW")
+                    if (viewIdx >= 0) {
+                        valid.add(viewIdx + 1, "TOOL_TAL")
+                    } else if (valid.isNotEmpty()) {
+                        valid.add(1, "TOOL_TAL")
+                    }
+                }
                 return valid + defaultDockKeys.filterNot { it in valid }
             }
             var dockOrder by remember { mutableStateOf(resolveDockKeys(toolbarOrder)) }
@@ -848,12 +873,21 @@ fun PdfEditorScreen(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
-                                            Icon(
-                                                imageVector = iconVec,
-                                                contentDescription = label,
-                                                tint = tint,
-                                                modifier = Modifier.size(20.dp)
-                                            )
+                                            if (tool == EditorTool.TAL) {
+                                                Icon(
+                                                    painter = painterResource(id = R.drawable.ic_tal_leaf),
+                                                    contentDescription = label,
+                                                    tint = tint,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = iconVec,
+                                                    contentDescription = label,
+                                                    tint = tint,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
                                             Text(
                                                 text = label,
                                                 style = MaterialTheme.typography.labelSmall,
@@ -907,7 +941,7 @@ fun PdfEditorScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(
-                            if (activeTool == EditorTool.VIEW && !isAnyTransforming) {
+                            if ((activeTool == EditorTool.VIEW || activeTool == EditorTool.TAL) && !isAnyTransforming) {
                                 Modifier.pointerInput(doc.id, viewportWPx, viewportHPx) {
                                     awaitEachGesture {
                                         awaitFirstDown(requireUnconsumed = false)
@@ -962,7 +996,9 @@ fun PdfEditorScreen(
                 ) {
                     LazyColumn(
                         state = listState,
-                        userScrollEnabled = activeTool == EditorTool.VIEW && scale <= 1.01f && !isAnyTransforming,
+                        userScrollEnabled = (activeTool == EditorTool.VIEW || activeTool == EditorTool.TAL) &&
+                            scale <= 1.01f &&
+                            !isAnyTransforming,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(
                             start = 12.dp,
@@ -1066,6 +1102,34 @@ fun PdfEditorScreen(
                                                 EditorTool.VIEW -> detectTapGestures(
                                                     onTap = {
                                                         if (isAnyTransforming) {
+                                                            clearTransformSelection()
+                                                        }
+                                                    },
+                                                    onLongPress = { offset ->
+                                                        val sz = pageSizesPx[pageIdx] ?: IntSize(1, 1)
+                                                        val pt = offset.toNorm(sz)
+                                                        val hit = findMovableAnnotationNear(pageAnnotations, pt)
+                                                        if (hit != null) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            pushUndoSnapshot()
+                                                            clearTransformSelection()
+                                                            transformingAnnotationPage = pageIdx
+                                                            transformingAnnotationId = hit.id
+                                                        }
+                                                    }
+                                                )
+                                                EditorTool.TAL -> detectTapGestures(
+                                                    onTap = { offset ->
+                                                        val sz = pageSizesPx[pageIdx] ?: IntSize(1, 1)
+                                                        val pt = offset.toNorm(sz)
+                                                        val hit = findMovableAnnotationNear(pageAnnotations, pt)
+                                                        if (hit != null) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            pushUndoSnapshot()
+                                                            clearTransformSelection()
+                                                            transformingAnnotationPage = pageIdx
+                                                            transformingAnnotationId = hit.id
+                                                        } else if (isAnyTransforming) {
                                                             clearTransformSelection()
                                                         }
                                                     },
@@ -1442,24 +1506,79 @@ fun PdfEditorScreen(
                                     }
                                 }
 
-                                // Move / Resize Gesture Overlay for Long-Pressed Shapes & Markups
+                                // Freeform 8-Handle Move / Reshape Overlay for Box, Oval, Redaction & Selected Annotations
                                 if (activeTransformAnnIdForPage != null) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .pointerInput(activeTransformAnnIdForPage, pageIdx, pageSizePx) {
-                                                detectTransformGestures { _, pan, zoom, _ ->
-                                                    val currentAnn = annotationsMap[pageIdx]
+                                                val w = pageSizePx.width.coerceAtLeast(1).toFloat()
+                                                val h = pageSizePx.height.coerceAtLeast(1).toFloat()
+                                                awaitEachGesture {
+                                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                                    val startAnn = annotationsMap[pageIdx]
                                                         ?.find { it.id == activeTransformAnnIdForPage }
-                                                        ?: return@detectTransformGestures
-                                                    val panX = pan.x / pageSizePx.width.coerceAtLeast(1)
-                                                    val panY = pan.y / pageSizePx.height.coerceAtLeast(1)
-                                                    val updated = transformAnnotationByGesture(currentAnn, panX, panY, zoom)
-                                                    updateAnnotationSilent(pageIdx, updated)
+                                                        ?: return@awaitEachGesture
+                                                    val downNorm = NormalizedPoint(
+                                                        (down.position.x / w).coerceIn(0f, 1f),
+                                                        (down.position.y / h).coerceIn(0f, 1f)
+                                                    )
+                                                    val isFreeform = isFreeformResizableShape(startAnn.type)
+                                                    val handleHit = if (isFreeform) {
+                                                        hitTestShapeHandle(startAnn, downNorm)
+                                                    } else null
+                                                    var didDrag = false
+                                                    var prevPos = down.position
+                                                    do {
+                                                        val event = awaitPointerEvent()
+                                                        val pressedCount = event.changes.count { it.pressed }
+                                                        val currentAnn = annotationsMap[pageIdx]
+                                                            ?.find { it.id == activeTransformAnnIdForPage }
+                                                            ?: break
+                                                        if (pressedCount >= 2) {
+                                                            didDrag = true
+                                                            val zoomChange = event.calculateZoom()
+                                                            val panChange = event.calculatePan()
+                                                            val updated = transformAnnotationByGesture(
+                                                                currentAnn,
+                                                                panChange.x / w,
+                                                                panChange.y / h,
+                                                                zoomChange
+                                                            )
+                                                            updateAnnotationSilent(pageIdx, updated)
+                                                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                                        } else if (pressedCount == 1) {
+                                                            val change = event.changes.firstOrNull { it.pressed } ?: break
+                                                            val delta = change.position - prevPos
+                                                            if (delta != Offset.Zero) {
+                                                                prevPos = change.position
+                                                                if (kotlin.math.hypot(
+                                                                        change.position.x - down.position.x,
+                                                                        change.position.y - down.position.y
+                                                                    ) > 6f
+                                                                ) {
+                                                                    didDrag = true
+                                                                }
+                                                                val dxNorm = delta.x / w
+                                                                val dyNorm = delta.y / h
+                                                                val updated = if (isFreeform && handleHit != null) {
+                                                                    resizeShapeByHandle(currentAnn, handleHit, dxNorm, dyNorm)
+                                                                } else {
+                                                                    transformAnnotationByGesture(currentAnn, dxNorm, dyNorm, 1f)
+                                                                }
+                                                                updateAnnotationSilent(pageIdx, updated)
+                                                                change.consume()
+                                                            }
+                                                        }
+                                                    } while (event.changes.any { !it.changedToUp() && it.pressed })
+
+                                                    if (!didDrag) {
+                                                        val tappedInsideFreeform = isFreeform && handleHit != null
+                                                        if (!tappedInsideFreeform) {
+                                                            clearTransformSelection()
+                                                        }
+                                                    }
                                                 }
-                                            }
-                                            .pointerInput(activeTransformAnnIdForPage, pageIdx) {
-                                                detectTapGestures { clearTransformSelection() }
                                             }
                                     )
                                 }
@@ -1472,6 +1591,7 @@ fun PdfEditorScreen(
                                     comments = pageComments,
                                     pageSizePx = pageSizePx,
                                     transformingCommentId = if (transformingCommentPage == pageIdx) transformingCommentId else null,
+                                    isTalToolActive = (activeTool == EditorTool.TAL),
                                     onStartTransform = { id ->
                                         pushUndoSnapshot()
                                         clearTransformSelection()
@@ -1488,7 +1608,7 @@ fun PdfEditorScreen(
                                     }
                                 )
 
-                                // Interactive Pure Icon-Only Voice Badges (Long-press to move/resize)
+                                // Interactive Pure Icon-Only Voice Badges (Long-press or Tal touch to move/resize)
                                 val pageAudioNotes = remember(pageAnnotations) {
                                     pageAnnotations.filter { it.type == AnnotationType.AUDIO_NOTE }
                                 }
@@ -1496,6 +1616,7 @@ fun PdfEditorScreen(
                                     audioNotes = pageAudioNotes,
                                     pageSizePx = pageSizePx,
                                     transformingNoteId = if (transformingVoicePage == pageIdx) transformingVoiceId else null,
+                                    isTalToolActive = (activeTool == EditorTool.TAL),
                                     onStartTransform = { id ->
                                         pushUndoSnapshot()
                                         clearTransformSelection()
@@ -1520,6 +1641,7 @@ fun PdfEditorScreen(
                                     attachments = pageAttachments,
                                     pageSizePx = pageSizePx,
                                     transformingAttachmentId = if (transformingAttachmentPage == pageIdx) transformingAttachmentId else null,
+                                    isTalToolActive = (activeTool == EditorTool.TAL),
                                     onStartTransform = { id ->
                                         pushUndoSnapshot()
                                         clearTransformSelection()
@@ -1575,6 +1697,7 @@ fun PdfEditorScreen(
 
                     if (activeTransformTarget != null) {
                         val (targetPage, targetAnn) = activeTransformTarget
+                        val itemAccent = Color(targetAnn.colorArgb.toInt()).copy(alpha = 1f)
                         when (targetAnn.type) {
                             AnnotationType.STICKY_NOTE, AnnotationType.AUDIO_NOTE, AnnotationType.ATTACHMENT -> {
                                 val curRatio = when (targetAnn.type) {
@@ -1582,18 +1705,24 @@ fun PdfEditorScreen(
                                     AnnotationType.AUDIO_NOTE -> targetAnn.audioSizeRatio
                                     else -> targetAnn.attachmentSizeRatio
                                 }
-                                val minR = when (targetAnn.type) {
-                                    AnnotationType.STICKY_NOTE -> 0.022f
-                                    else -> 0.028f
-                                }
-                                val maxR = when (targetAnn.type) {
-                                    AnnotationType.STICKY_NOTE -> 0.18f
-                                    else -> 0.28f
-                                }
+                                val minR = if (targetAnn.type == AnnotationType.STICKY_NOTE) 0.022f else 0.028f
+                                val maxR = if (targetAnn.type == AnnotationType.STICKY_NOTE) 0.18f else 0.28f
                                 val pct = (((curRatio - minR) / (maxR - minR)) * 100f).roundToInt().coerceIn(0, 100)
+                                val label = when (targetAnn.type) {
+                                    AnnotationType.STICKY_NOTE -> "Note"
+                                    AnnotationType.AUDIO_NOTE -> "Audio"
+                                    else -> AttachmentKind.fromName(targetAnn.attachmentKind).labelEn
+                                }
+                                val badgeIcon = when (targetAnn.type) {
+                                    AnnotationType.STICKY_NOTE -> CommentIconStyle.fromName(targetAnn.commentIcon).toVector()
+                                    AnnotationType.AUDIO_NOTE -> Icons.Filled.Mic
+                                    else -> AttachmentKind.fromName(targetAnn.attachmentKind).toVector()
+                                }
                                 BadgeTransformBar(
-                                    label = "Move / Resize",
+                                    label = label,
                                     percentText = "$pct%",
+                                    accentColor = itemAccent,
+                                    itemIcon = badgeIcon,
                                     onScaleDown = {
                                         val next = (curRatio - 0.012f).coerceIn(minR, maxR)
                                         val updated = when (targetAnn.type) {
@@ -1612,12 +1741,18 @@ fun PdfEditorScreen(
                                         }
                                         updateAnnotationSilent(targetPage, updated)
                                     },
-                                    onDelete = if (targetAnn.type == AnnotationType.ATTACHMENT) {
-                                        {
-                                            deleteAnnotation(targetPage, targetAnn.id)
-                                            clearTransformSelection()
+                                    onEdit = {
+                                        when (targetAnn.type) {
+                                            AnnotationType.STICKY_NOTE -> editingNote = targetPage to targetAnn
+                                            AnnotationType.AUDIO_NOTE -> editingVoiceNote = targetPage to targetAnn
+                                            else -> editingAttachment = targetPage to targetAnn
                                         }
-                                    } else null,
+                                        clearTransformSelection()
+                                    },
+                                    onDelete = {
+                                        deleteAnnotation(targetPage, targetAnn.id)
+                                        clearTransformSelection()
+                                    },
                                     onDone = { clearTransformSelection() },
                                     modifier = Modifier
                                         .align(Alignment.TopCenter)
@@ -1625,9 +1760,54 @@ fun PdfEditorScreen(
                                 )
                             }
                             else -> {
+                                val annLabel = when (targetAnn.type) {
+                                    AnnotationType.RECTANGLE -> "Box"
+                                    AnnotationType.CIRCLE -> "Oval"
+                                    AnnotationType.REDACTION -> "Redact"
+                                    AnnotationType.TEXT_BOX -> "Text"
+                                    AnnotationType.STAMP -> "Stamp"
+                                    AnnotationType.SIGNATURE -> "Sign"
+                                    AnnotationType.ARROW -> "Arrow"
+                                    AnnotationType.HIGHLIGHT -> "Highlight"
+                                    AnnotationType.UNDERLINE -> "Underline"
+                                    AnnotationType.STRIKETHROUGH -> "Strike"
+                                    else -> "Shape"
+                                }
+                                val annIcon = when (targetAnn.type) {
+                                    AnnotationType.RECTANGLE -> Icons.Filled.CropSquare
+                                    AnnotationType.CIRCLE -> Icons.Filled.Circle
+                                    AnnotationType.REDACTION -> Icons.Filled.HideSource
+                                    AnnotationType.TEXT_BOX -> Icons.Filled.TextFields
+                                    AnnotationType.STAMP -> Icons.Filled.Verified
+                                    AnnotationType.SIGNATURE -> Icons.Filled.Draw
+                                    AnnotationType.ARROW -> Icons.Filled.NorthEast
+                                    AnnotationType.HIGHLIGHT -> Icons.Filled.Highlight
+                                    AnnotationType.UNDERLINE -> Icons.Filled.FormatUnderlined
+                                    AnnotationType.STRIKETHROUGH -> Icons.Filled.StrikethroughS
+                                    else -> Icons.Filled.Edit
+                                }
+                                val isFreeform = isFreeformResizableShape(targetAnn.type)
+                                val editAction: (() -> Unit)? = when (targetAnn.type) {
+                                    AnnotationType.TEXT_BOX -> {
+                                        {
+                                            editingTextAnn = targetPage to targetAnn
+                                            clearTransformSelection()
+                                        }
+                                    }
+                                    AnnotationType.RECTANGLE, AnnotationType.CIRCLE, AnnotationType.REDACTION -> {
+                                        {
+                                            editingShapeAnn = targetPage to targetAnn
+                                            clearTransformSelection()
+                                        }
+                                    }
+                                    else -> null
+                                }
                                 BadgeTransformBar(
-                                    label = "Drag / Resize",
+                                    label = annLabel,
                                     percentText = null,
+                                    shapeHint = if (isFreeform) "Drag edges" else "Move / Size",
+                                    accentColor = itemAccent,
+                                    itemIcon = annIcon,
                                     onScaleDown = {
                                         val next = transformAnnotationByGesture(targetAnn, 0f, 0f, 0.88f)
                                         updateAnnotationSilent(targetPage, next)
@@ -1636,6 +1816,7 @@ fun PdfEditorScreen(
                                         val next = transformAnnotationByGesture(targetAnn, 0f, 0f, 1.12f)
                                         updateAnnotationSilent(targetPage, next)
                                     },
+                                    onEdit = editAction,
                                     onDelete = {
                                         deleteAnnotation(targetPage, targetAnn.id)
                                         clearTransformSelection()
@@ -1782,26 +1963,124 @@ fun PdfEditorScreen(
         )
     }
 
-    // Minimal Comment Viewer (text only + Edit | Delete | Close icons)
-    viewingNote?.let { (pageIdx, note) ->
+    // Pure Note Viewer (tap outside to close; Edit & Delete live in the long-press / Tal overlay)
+    viewingNote?.let { (_, note) ->
         CommentViewerDialog(
             note = note,
+            onDismiss = { viewingNote = null }
+        )
+    }
+
+    // Edit Note Dialog (opened from the long-press / Tal overlay)
+    editingNote?.let { (pageIdx, note) ->
+        AddCommentDialog(
             pageNumber = pageIdx + 1,
+            defaultIcon = CommentIconStyle.fromName(note.commentIcon),
+            defaultColorArgb = note.colorArgb,
+            defaultSizeRatio = note.commentSizeRatio.coerceIn(0.022f, 0.18f),
+            defaultShowCircle = note.showCircleBackground,
+            defaultFontPath = note.fontPath,
+            availableFonts = customFonts,
+            initialText = note.text,
+            initialNoteImagePath = note.noteImagePath,
+            confirmLabel = "Save",
             onSelectDefaultIcon = onSelectDefaultCommentIcon,
             onSelectDefaultColor = onSelectDefaultCommentColor,
             onSelectDefaultSize = onSelectDefaultCommentSize,
             onSelectDefaultShowCircle = onSelectDefaultCommentShowCircle,
-            availableFonts = customFonts,
             onSelectDefaultFontPath = onSelectDefaultCommentFontPath,
-            onDismiss = { viewingNote = null },
-            onUpdate = { updated ->
-                updateAnnotation(pageIdx, updated)
-                viewingNote = pageIdx to updated
+            onDismiss = { editingNote = null },
+            onSave = { updatedText, icon, colorArgb, sizeRatio, showCircle, fontPath, updatedImgPath ->
+                updateAnnotation(
+                    pageIdx,
+                    note.copy(
+                        text = updatedText,
+                        noteImagePath = updatedImgPath,
+                        commentIcon = icon.name,
+                        colorArgb = colorArgb,
+                        commentSizeRatio = sizeRatio,
+                        showCircleBackground = showCircle,
+                        fontPath = fontPath
+                    )
+                )
+                editingNote = null
+            }
+        )
+    }
+
+    // Edit Text Box Dialog (opened from the long-press / Tal overlay)
+    editingTextAnn?.let { (pageIdx, textAnn) ->
+        CompactAddTextDialog(
+            initialStyle = TextBoxStyle(
+                color = Color(textAnn.colorArgb.toInt()),
+                opacity = textAnn.alpha,
+                fontPath = textAnn.fontPath,
+                fontSizeRatio = textAnn.fontSizeRatio,
+                borderEnabled = textAnn.textBorderEnabled,
+                borderColor = Color(textAnn.textBorderColorArgb.toInt()),
+                borderWidthRatio = textAnn.strokeWidth,
+                fillEnabled = textAnn.isFilled,
+                fillColor = Color(textAnn.textFillColorArgb.toInt()),
+                fillOpacity = textAnn.fillOpacity
+            ),
+            availableFonts = customFonts,
+            initialText = textAnn.text,
+            confirmLabel = "Save",
+            onDismiss = { editingTextAnn = null },
+            onPlace = { updatedText, style ->
+                updateAnnotation(
+                    pageIdx,
+                    textAnn.copy(
+                        text = updatedText,
+                        colorArgb = style.color.toArgbLong(),
+                        strokeWidth = style.borderWidthRatio,
+                        alpha = style.opacity,
+                        fontSizeRatio = style.fontSizeRatio,
+                        fontPath = style.fontPath,
+                        isFilled = style.fillEnabled,
+                        fillOpacity = style.fillOpacity,
+                        textBorderEnabled = style.borderEnabled,
+                        textBorderColorArgb = style.borderColor.toArgbLong(),
+                        textFillColorArgb = style.fillColor.toArgbLong()
+                    )
+                )
+                editingTextAnn = null
+            }
+        )
+    }
+
+    // Edit Shape (Box / Oval / Redaction) Dialog (opened from the long-press / Tal overlay)
+    editingShapeAnn?.let { (pageIdx, shapeAnn) ->
+        val isRect = shapeAnn.type == AnnotationType.RECTANGLE
+        val isRedact = shapeAnn.type == AnnotationType.REDACTION
+        EditShapeDialog(
+            title = when (shapeAnn.type) {
+                AnnotationType.RECTANGLE -> "Edit Box"
+                AnnotationType.CIRCLE -> "Edit Oval"
+                else -> "Edit Redaction"
             },
-            onDelete = {
-                if (transformingCommentId == note.id) clearTransformSelection()
-                deleteAnnotation(pageIdx, note.id)
-                viewingNote = null
+            initialColor = Color(shapeAnn.colorArgb.toInt()),
+            initialOpacity = shapeAnn.alpha,
+            initialStrokeRatio = shapeAnn.strokeWidth,
+            initialFilled = shapeAnn.isFilled,
+            initialFillOpacity = shapeAnn.fillOpacity,
+            initialCornerRadius = shapeAnn.cornerRadiusRatio,
+            supportsFill = !isRedact,
+            supportsCornerRadius = isRect,
+            onDismiss = { editingShapeAnn = null },
+            onSave = { col, alpha, stroke, filled, fillAlpha, radius ->
+                updateAnnotation(
+                    pageIdx,
+                    shapeAnn.copy(
+                        colorArgb = col.toArgbLong(),
+                        alpha = alpha,
+                        strokeWidth = stroke,
+                        isFilled = if (isRedact) false else filled,
+                        fillOpacity = fillAlpha,
+                        cornerRadiusRatio = if (isRect) radius else 0f
+                    )
+                )
+                editingShapeAnn = null
             }
         )
     }
@@ -1912,15 +2191,31 @@ fun PdfEditorScreen(
         )
     }
 
-    playingVoiceNote?.let { (pageIdx, note) ->
+    playingVoiceNote?.let { (_, note) ->
         VoicePlayerDialog(
             note = note,
-            onDismiss = { playingVoiceNote = null },
-            onUpdate = { updated -> updateAnnotation(pageIdx, updated) },
-            onDelete = {
-                if (transformingVoiceId == note.id) clearTransformSelection()
-                deleteAnnotation(pageIdx, note.id)
-                playingVoiceNote = null
+            onDismiss = { playingVoiceNote = null }
+        )
+    }
+
+    editingVoiceNote?.let { (pageIdx, note) ->
+        EditVoiceNoteDialog(
+            note = note,
+            onDismiss = { editingVoiceNote = null },
+            onSave = { updated ->
+                updateAnnotation(pageIdx, updated)
+                editingVoiceNote = null
+            }
+        )
+    }
+
+    editingAttachment?.let { (pageIdx, att) ->
+        EditAttachmentDialog(
+            attachment = att,
+            onDismiss = { editingAttachment = null },
+            onSave = { updated ->
+                updateAnnotation(pageIdx, updated)
+                editingAttachment = null
             }
         )
     }
@@ -2466,6 +2761,7 @@ private fun Offset.toNorm(size: IntSize): NormalizedPoint = NormalizedPoint(
 
 private fun toolIcon(tool: EditorTool): ImageVector = when (tool) {
     EditorTool.VIEW -> Icons.Filled.PanTool
+    EditorTool.TAL -> Icons.Filled.PanTool // Dock renders custom R.drawable.ic_tal_leaf palm leaf vector
     EditorTool.INK -> Icons.Filled.Edit
     EditorTool.HIGHLIGHT -> Icons.Filled.Highlight
     EditorTool.UNDERLINE -> Icons.Filled.FormatUnderlined

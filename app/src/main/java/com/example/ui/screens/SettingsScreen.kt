@@ -443,13 +443,26 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("TalGol PDF v1.0", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "Full-featured local PDF reader, editor, annotator, organizer, signer, redactor, compressor, and Gemini AI assistant. Zero third-party ads or subscriptions.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.ic_launcher_talgol_fg),
+                            contentDescription = "TalGol PDF icon",
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(10.dp))
                         )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("TalGol PDF v1.0", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Full-featured local PDF reader, editor, annotator, organizer, signer, redactor, compressor, and Gemini AI assistant. Zero third-party ads or subscriptions.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

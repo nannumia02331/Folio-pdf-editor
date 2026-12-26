@@ -105,6 +105,7 @@ import com.example.model.CustomFontItem
 import com.example.model.PdfAnnotation
 import com.example.model.extractColorAlpha
 import com.example.model.stripColorAlpha
+import com.example.model.toArgbLong
 import com.example.model.withColorAlpha
 import com.example.ui.theme.EmeraldSuccess
 import kotlinx.coroutines.launch
@@ -604,7 +605,8 @@ fun AttachmentOverlayLayer(
     onStartTransform: (String) -> Unit,
     onOpenAttachment: (PdfAnnotation) -> Unit,
     onUpdateAttachmentTransform: (attId: String, newX: Float, newY: Float, newSizeRatio: Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isTalToolActive: Boolean = false
 ) {
     if (pageSizePx.width <= 1 || pageSizePx.height <= 1) return
     val density = LocalDensity.current
@@ -618,6 +620,8 @@ fun AttachmentOverlayLayer(
             var localSize by remember(att.id, att.attachmentSizeRatio) {
                 mutableFloatStateOf(att.attachmentSizeRatio.coerceIn(0.028f, 0.28f))
             }
+            val currentIsTransforming by androidx.compose.runtime.rememberUpdatedState(isTransforming)
+            val currentOnStartTransform by androidx.compose.runtime.rememberUpdatedState(onStartTransform)
             val kind = remember(att.attachmentKind) { AttachmentKind.fromName(att.attachmentKind) }
             val baseColor = Color(att.colorArgb.toInt())
 
@@ -627,6 +631,7 @@ fun AttachmentOverlayLayer(
             )
             val badgeDp = with(density) { diameterPx.toDp() }
             val halfPx = diameterPx / 2f
+            val canTransformNow = isTransforming || isTalToolActive
 
             Box(
                 modifier = Modifier
@@ -637,9 +642,12 @@ fun AttachmentOverlayLayer(
                         )
                     }
                     .then(
-                        if (isTransforming) {
-                            Modifier.pointerInput(att.id, pageSizePx) {
+                        if (canTransformNow) {
+                            Modifier.pointerInput(att.id, pageSizePx, isTalToolActive) {
                                 detectTransformGestures { _, pan, zoom, _ ->
+                                    if (!currentIsTransforming) {
+                                        currentOnStartTransform(att.id)
+                                    }
                                     val nextX = (localX + pan.x / pageSizePx.width.coerceAtLeast(1))
                                         .coerceIn(0.03f, 0.97f)
                                     val nextY = (localY + pan.y / pageSizePx.height.coerceAtLeast(1))
@@ -653,9 +661,16 @@ fun AttachmentOverlayLayer(
                             }
                         } else Modifier
                     )
-                    .pointerInput(att.id, isTransforming) {
+                    .pointerInput(att.id, isTransforming, isTalToolActive) {
                         detectTapGestures(
-                            onTap = { onOpenAttachment(att) },
+                            onTap = {
+                                if (isTalToolActive) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onStartTransform(att.id)
+                                } else {
+                                    onOpenAttachment(att)
+                                }
+                            },
                             onLongPress = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onStartTransform(att.id)
@@ -1102,6 +1117,200 @@ fun AddAttachmentDialog(
                                 Icon(Icons.Filled.AttachFile, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                                 Text("Attach", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EditAttachmentDialog(
+    attachment: PdfAnnotation,
+    onDismiss: () -> Unit,
+    onSave: (updated: PdfAnnotation) -> Unit
+) {
+    val kind = remember(attachment.attachmentKind) { AttachmentKind.fromName(attachment.attachmentKind) }
+    var selectedColorArgb by remember(attachment.id) { mutableLongStateOf(attachment.colorArgb) }
+    var sizeRatio by remember(attachment.id) { mutableFloatStateOf(attachment.attachmentSizeRatio.coerceIn(0.028f, 0.28f)) }
+    var showCircle by remember(attachment.id) { mutableStateOf(attachment.showCircleBackground) }
+
+    val selectedOpacity = extractColorAlpha(selectedColorArgb)
+    val selectedColor = Color(selectedColorArgb.toInt())
+    val solidAccent = selectedColor.copy(alpha = 1f)
+    val accentLight = remember(solidAccent) { lightenColor(solidAccent, 0.2f) }
+    val currentRgb = stripColorAlpha(selectedColorArgb)
+    val sizePct = (((sizeRatio - 0.028f) / (0.28f - 0.028f)) * 100f).roundToInt().coerceIn(0, 100)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                width = 1.5.dp,
+                brush = Brush.linearGradient(listOf(solidAccent.copy(alpha = 0.72f), accentLight.copy(alpha = 0.48f)))
+            ),
+            tonalElevation = 6.dp,
+            shadowElevation = 14.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(solidAccent.copy(alpha = 0.11f), MaterialTheme.colorScheme.surface, accentLight.copy(alpha = 0.05f))
+                        )
+                    )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Brush.horizontalGradient(listOf(solidAccent, accentLight, solidAccent.copy(alpha = 0.7f))))
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AttachmentBadge(
+                                kind = kind,
+                                color = selectedColor,
+                                diameterDp = 30.dp,
+                                showCircle = showCircle
+                            )
+                            Text(
+                                text = "Edit ${kind.labelEn} Icon",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        CloseCrossButton(
+                            onClick = onDismiss,
+                            tint = solidAccent,
+                            contentDescription = "Close edit attachment dialog"
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AttachmentBadgeColors.forEach { argb ->
+                            val isSel = stripColorAlpha(argb) == currentRgb
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(argb.toInt()))
+                                    .border(
+                                        width = if (isSel) 2.5.dp else 1.dp,
+                                        color = if (isSel) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.6f),
+                                        shape = CircleShape
+                                    )
+                                    .clickable { selectedColorArgb = withColorAlpha(argb, selectedOpacity) }
+                            )
+                        }
+                        ColorPickerCircleButton(
+                            currentColor = solidAccent,
+                            onColorPicked = { picked ->
+                                selectedColorArgb = withColorAlpha(
+                                    picked.toArgbLong(),
+                                    selectedOpacity
+                                )
+                            },
+                            diameter = 28.dp,
+                            enforceMinTouchTarget = true,
+                            testTag = "edit_attachment_color_picker"
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Size $sizePct%", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = solidAccent)
+                        SlimSlider(
+                            value = sizeRatio,
+                            onValueChange = { sizeRatio = it },
+                            valueRange = 0.028f..0.28f,
+                            activeColor = solidAccent,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Opacity ${(selectedOpacity * 100).roundToInt()}%", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        SlimSlider(
+                            value = selectedOpacity,
+                            onValueChange = { selectedColorArgb = withColorAlpha(currentRgb, it) },
+                            valueRange = 0.15f..1f,
+                            activeColor = solidAccent,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Surface(
+                            onClick = { showCircle = !showCircle },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (showCircle) solidAccent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, if (showCircle) solidAccent else MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text(
+                                text = if (showCircle) "Circle: On" else "Circle: Off",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (showCircle) solidAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(solidAccent)
+                                .clickable {
+                                    onSave(
+                                        attachment.copy(
+                                            colorArgb = selectedColorArgb,
+                                            attachmentSizeRatio = sizeRatio,
+                                            showCircleBackground = showCircle
+                                        )
+                                    )
+                                }
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            Text("Save", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                         }
                     }
                 }
