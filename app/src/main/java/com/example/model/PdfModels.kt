@@ -153,6 +153,9 @@ data class PdfAnnotation(
     val attachmentSizeRatio: Float = 0.085f,
     val attachmentMimeType: String = "",
     val noteImagePath: String = "",
+    val textBorderEnabled: Boolean = false,
+    val textBorderColorArgb: Long = 0xFF161D29L,
+    val textFillColorArgb: Long = 0xFFFFEB3BL,
     val timestamp: Long = System.currentTimeMillis()
 )
 

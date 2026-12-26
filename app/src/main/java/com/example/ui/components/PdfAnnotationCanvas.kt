@@ -386,16 +386,42 @@ fun DrawScope.drawAnnotationPreview(
         }
         AnnotationType.TEXT_BOX -> {
             val fontFamily = CustomFontManager.loadComposeFontFamily(ann.fontPath) ?: FontFamily.Default
+            val textSizePx = (ann.fontSizeRatio * w).coerceAtLeast(10f)
             val measured = textMeasurer.measure(
                 text = ann.text,
                 style = TextStyle(
                     color = baseColor,
-                    fontSize = (ann.fontSizeRatio * w / density).sp,
+                    fontSize = (textSizePx / density).sp,
                     fontWeight = if (ann.fontPath.isBlank()) FontWeight.Bold else FontWeight.Normal,
                     fontFamily = fontFamily
                 )
             )
-            drawText(measured, topLeft = Offset(ann.x1 * w, ann.y1 * h - measured.size.height))
+            val topLeft = Offset(ann.x1 * w, ann.y1 * h - measured.size.height)
+            if (ann.isFilled || ann.textBorderEnabled) {
+                val padX = textSizePx * 0.34f
+                val padY = textSizePx * 0.2f
+                val bgTopLeft = Offset(topLeft.x - padX, topLeft.y - padY)
+                val bgSize = Size(measured.size.width + padX * 2f, measured.size.height + padY * 2f)
+                val radius = CornerRadius(textSizePx * 0.2f, textSizePx * 0.2f)
+                if (ann.isFilled && ann.fillOpacity > 0f) {
+                    drawRoundRect(
+                        color = Color(ann.textFillColorArgb.toInt()).copy(alpha = ann.fillOpacity.coerceIn(0f, 1f)),
+                        topLeft = bgTopLeft,
+                        size = bgSize,
+                        cornerRadius = radius
+                    )
+                }
+                if (ann.textBorderEnabled) {
+                    drawRoundRect(
+                        color = Color(ann.textBorderColorArgb.toInt()),
+                        topLeft = bgTopLeft,
+                        size = bgSize,
+                        cornerRadius = radius,
+                        style = Stroke(width = max(1f, ann.strokeWidth * w))
+                    )
+                }
+            }
+            drawText(measured, topLeft = topLeft)
         }
         AnnotationType.STICKY_NOTE -> Unit
         AnnotationType.STAMP -> {

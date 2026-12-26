@@ -158,6 +158,7 @@ import com.example.pdf.WordBoxDetector
 import com.example.ui.components.AddAttachmentDialog
 import com.example.ui.components.AddCommentDialog
 import com.example.ui.components.AddVoiceNoteDialog
+import com.example.ui.components.TextBoxStyle
 import com.example.ui.components.ArrowStylePickerRow
 import com.example.ui.components.AttachmentKindPickerRow
 import com.example.ui.components.AttachmentOverlayLayer
@@ -272,6 +273,16 @@ fun PdfEditorScreen(
     var selectedArrowStyle by remember { mutableStateOf(ArrowStyle.STRAIGHT) }
     var selectedStamp by remember { mutableStateOf(AvailableStamps.first()) }
     var selectedSignature by remember(signatures) { mutableStateOf(signatures.firstOrNull()) }
+    var lastTextStyle by remember {
+        mutableStateOf(
+            TextBoxStyle(
+                color = EditorSwatches[1],
+                opacity = 1f,
+                fontPath = defaultTextFontPath,
+                fontSizeRatio = 0.036f
+            )
+        )
+    }
     var customFonts by remember { mutableStateOf(CustomFontManager.listFonts(context)) }
 
     // Active Long-Press Move/Resize Selection (page-aware across continuous scroll)
@@ -1605,29 +1616,38 @@ fun PdfEditorScreen(
         }
     }
 
-    // Compact Stylish Colorful Text Dialog (No "Add Text" title) + Custom Font Picker
+    // Compact Stylish Colorful Text Dialog (Border, Fill, Font Size, Color, Opacity & Custom Font)
     showTextDialogAt?.let { (pageIdx, pt) ->
         CompactAddTextDialog(
-            initialColor = selectedColor,
-            initialOpacity = selectedOpacity,
+            initialStyle = lastTextStyle.copy(
+                color = selectedColor,
+                opacity = selectedOpacity,
+                fontPath = defaultTextFontPath
+            ),
             availableFonts = customFonts,
-            initialFontPath = defaultTextFontPath,
             onDismiss = { showTextDialogAt = null },
-            onPlace = { textValue, chosenColor, chosenOpacity, chosenFontPath ->
-                selectedColor = chosenColor
-                selectedOpacity = chosenOpacity
-                onSelectDefaultTextFontPath(chosenFontPath)
+            onPlace = { textValue, style ->
+                selectedColor = style.color
+                selectedOpacity = style.opacity
+                lastTextStyle = style
+                onSelectDefaultTextFontPath(style.fontPath)
                 commitAnnotation(
                     pageIdx,
                     PdfAnnotation(
                         id = UUID.randomUUID().toString(),
                         type = AnnotationType.TEXT_BOX,
-                        colorArgb = chosenColor.toArgbLong(),
-                        alpha = chosenOpacity,
+                        colorArgb = style.color.toArgbLong(),
+                        strokeWidth = style.borderWidthRatio,
+                        alpha = style.opacity,
                         x1 = pt.x, y1 = pt.y,
                         text = textValue,
-                        fontSizeRatio = 0.032f,
-                        fontPath = chosenFontPath
+                        fontSizeRatio = style.fontSizeRatio,
+                        fontPath = style.fontPath,
+                        isFilled = style.fillEnabled,
+                        fillOpacity = style.fillOpacity,
+                        textBorderEnabled = style.borderEnabled,
+                        textBorderColorArgb = style.borderColor.toArgbLong(),
+                        textFillColorArgb = style.fillColor.toArgbLong()
                     )
                 )
                 showTextDialogAt = null

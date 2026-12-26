@@ -855,12 +855,56 @@ object PdfEngine {
                 }
                 AnnotationType.TEXT_BOX -> {
                     val customTf = com.example.fonts.CustomFontManager.loadAndroidTypeface(ann.fontPath)
+                    val textSizePx = (ann.fontSizeRatio * w).coerceAtLeast(10f)
                     val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = colorInt
-                        textSize = (ann.fontSizeRatio * w).coerceAtLeast(10f)
+                        textSize = textSizePx
                         typeface = customTf ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                     }
-                    canvas.drawText(ann.text, ann.x1 * w, ann.y1 * h, tp)
+                    val lines = ann.text.split("\n").ifEmpty { listOf("") }
+                    val fm = tp.fontMetrics
+                    val lineHeight = (fm.descent - fm.ascent).coerceAtLeast(textSizePx * 1.15f)
+                    val maxLineW = lines.maxOfOrNull { tp.measureText(it) } ?: 0f
+                    val totalH = lineHeight * lines.size
+                    val baseX = ann.x1 * w
+                    val bottomY = ann.y1 * h
+                    val boxTop = bottomY - totalH
+                    if (ann.isFilled || ann.textBorderEnabled) {
+                        val padX = textSizePx * 0.34f
+                        val padY = textSizePx * 0.2f
+                        val rect = RectF(
+                            baseX - padX,
+                            boxTop - padY,
+                            baseX + maxLineW + padX,
+                            bottomY + padY
+                        )
+                        val cornerR = textSizePx * 0.2f
+                        if (ann.isFilled && ann.fillOpacity > 0f) {
+                            val rawFill = ann.textFillColorArgb.toInt()
+                            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = Color.argb(
+                                    (ann.fillOpacity.coerceIn(0f, 1f) * 255).toInt(),
+                                    Color.red(rawFill),
+                                    Color.green(rawFill),
+                                    Color.blue(rawFill)
+                                )
+                                style = Paint.Style.FILL
+                            }
+                            canvas.drawRoundRect(rect, cornerR, cornerR, fillPaint)
+                        }
+                        if (ann.textBorderEnabled) {
+                            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color = ann.textBorderColorArgb.toInt()
+                                style = Paint.Style.STROKE
+                                strokeWidth = max(1f, ann.strokeWidth * w)
+                            }
+                            canvas.drawRoundRect(rect, cornerR, cornerR, borderPaint)
+                        }
+                    }
+                    lines.forEachIndexed { idx, line ->
+                        val baselineY = boxTop + (idx * lineHeight) - fm.ascent
+                        canvas.drawText(line, baseX, baselineY, tp)
+                    }
                 }
                 AnnotationType.STICKY_NOTE -> {
                     val cx = ann.x1 * w

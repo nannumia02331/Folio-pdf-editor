@@ -111,23 +111,50 @@ private fun lightenAccent(color: Color, amount: Float = 0.2f): Color = Color(
     alpha = color.alpha
 )
 
+data class TextBoxStyle(
+    val color: Color,
+    val opacity: Float = 1f,
+    val fontPath: String = "",
+    val fontSizeRatio: Float = 0.036f,
+    val borderEnabled: Boolean = false,
+    val borderColor: Color = Color(0xFF161D29),
+    val borderWidthRatio: Float = 0.004f,
+    val fillEnabled: Boolean = false,
+    val fillColor: Color = Color(0xFFFFEB3B),
+    val fillOpacity: Float = 0.35f
+)
+
+private enum class TextDialogTab(val label: String) {
+    TEXT("Text"),
+    BORDER("Border"),
+    FILL("Fill")
+}
+
 @Composable
 fun CompactAddTextDialog(
-    initialColor: Color,
-    initialOpacity: Float,
+    initialStyle: TextBoxStyle,
     onDismiss: () -> Unit,
-    onPlace: (text: String, color: Color, opacity: Float, fontPath: String) -> Unit,
-    availableFonts: List<CustomFontItem> = emptyList(),
-    initialFontPath: String = ""
+    onPlace: (text: String, style: TextBoxStyle) -> Unit,
+    availableFonts: List<CustomFontItem> = emptyList()
 ) {
     var text by remember { mutableStateOf("") }
-    var chosenColor by remember(initialColor) { mutableStateOf(initialColor) }
-    var chosenOpacity by remember(initialOpacity) { mutableFloatStateOf(initialOpacity.coerceIn(0.15f, 1f)) }
-    var chosenFontPath by remember(initialFontPath) { mutableStateOf(initialFontPath) }
+    var activeTab by remember { mutableStateOf(TextDialogTab.TEXT) }
+    var chosenColor by remember(initialStyle.color) { mutableStateOf(initialStyle.color) }
+    var chosenOpacity by remember(initialStyle.opacity) { mutableFloatStateOf(initialStyle.opacity.coerceIn(0.15f, 1f)) }
+    var chosenFontPath by remember(initialStyle.fontPath) { mutableStateOf(initialStyle.fontPath) }
+    var chosenFontSizeRatio by remember(initialStyle.fontSizeRatio) { mutableFloatStateOf(initialStyle.fontSizeRatio.coerceIn(0.018f, 0.095f)) }
+    var borderEnabled by remember(initialStyle.borderEnabled) { mutableStateOf(initialStyle.borderEnabled) }
+    var borderColor by remember(initialStyle.borderColor) { mutableStateOf(initialStyle.borderColor) }
+    var borderWidthRatio by remember(initialStyle.borderWidthRatio) { mutableFloatStateOf(initialStyle.borderWidthRatio.coerceIn(0.0015f, 0.016f)) }
+    var fillEnabled by remember(initialStyle.fillEnabled) { mutableStateOf(initialStyle.fillEnabled) }
+    var fillColor by remember(initialStyle.fillColor) { mutableStateOf(initialStyle.fillColor) }
+    var fillOpacity by remember(initialStyle.fillOpacity) { mutableFloatStateOf(initialStyle.fillOpacity.coerceIn(0.08f, 1f)) }
 
     val solidAccent = chosenColor.copy(alpha = 1f)
     val accentLight = remember(solidAccent) { lightenAccent(solidAccent, 0.24f) }
     val chosenFontFamily = remember(chosenFontPath) { CustomFontManager.loadComposeFontFamily(chosenFontPath) }
+    val previewFontSp = (13f + ((chosenFontSizeRatio - 0.018f) / (0.095f - 0.018f)) * 12f).sp
+    val sizeDisplayVal = (10 + (((chosenFontSizeRatio - 0.018f) / (0.095f - 0.018f)) * 46f).roundToInt())
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -136,8 +163,8 @@ fun CompactAddTextDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(22.dp),
+                .padding(horizontal = 14.dp),
+            shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(
                 width = 1.6.dp,
@@ -157,7 +184,7 @@ fun CompactAddTextDialog(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                solidAccent.copy(alpha = 0.12f),
+                                solidAccent.copy(alpha = 0.11f),
                                 MaterialTheme.colorScheme.surface,
                                 accentLight.copy(alpha = 0.05f)
                             )
@@ -167,19 +194,19 @@ fun CompactAddTextDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
+                        .height(4.dp)
                         .background(Brush.horizontalGradient(listOf(solidAccent, accentLight, solidAccent.copy(alpha = 0.7f))))
                 )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
+                        .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    // Compact text input with bare top-right ✘ close button — no "Add Text" title!
+                    // Row 1: Live-styled input (preview fill + border + font + color) + bare ✘ button
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top,
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         OutlinedTextField(
@@ -188,20 +215,24 @@ fun CompactAddTextDialog(
                             placeholder = {
                                 Text(
                                     text = "Type text...",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                    style = MaterialTheme.typography.bodyMedium
                                 )
                             },
                             minLines = 1,
-                            maxLines = 3,
+                            maxLines = 2,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                 color = chosenColor.copy(alpha = chosenOpacity),
-                                fontWeight = FontWeight.SemiBold,
+                                fontSize = previewFontSp,
+                                fontWeight = if (chosenFontPath.isBlank()) FontWeight.SemiBold else FontWeight.Normal,
                                 fontFamily = chosenFontFamily ?: FontFamily.Default
                             ),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(12.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = solidAccent,
-                                unfocusedBorderColor = solidAccent.copy(alpha = 0.35f),
+                                focusedBorderColor = if (borderEnabled) borderColor else solidAccent,
+                                unfocusedBorderColor = if (borderEnabled) borderColor.copy(alpha = 0.88f) else solidAccent.copy(alpha = 0.35f),
+                                focusedContainerColor = if (fillEnabled) fillColor.copy(alpha = fillOpacity) else Color.Transparent,
+                                unfocusedContainerColor = if (fillEnabled) fillColor.copy(alpha = fillOpacity) else Color.Transparent,
                                 cursorColor = solidAccent
                             ),
                             modifier = Modifier
@@ -216,42 +247,178 @@ fun CompactAddTextDialog(
                         )
                     }
 
-                    // Single row: colorful swatches | subtle opacity slider
+                    // Row 2: Compact Text | Border | Fill switcher + Font Size slider
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
                             modifier = Modifier
-                                .weight(1.15f)
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                                .padding(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            EditorSwatches.forEach { swatch ->
-                                val isSel = swatch == chosenColor
+                            TextDialogTab.entries.forEach { tab ->
+                                val isSel = activeTab == tab
+                                val isActiveFeature = when (tab) {
+                                    TextDialogTab.TEXT -> true
+                                    TextDialogTab.BORDER -> borderEnabled
+                                    TextDialogTab.FILL -> fillEnabled
+                                }
+                                val dotColor = when (tab) {
+                                    TextDialogTab.TEXT -> chosenColor.copy(alpha = 1f)
+                                    TextDialogTab.BORDER -> borderColor.copy(alpha = 1f)
+                                    TextDialogTab.FILL -> fillColor.copy(alpha = 1f)
+                                }
                                 Box(
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
-                                        .size(26.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isSel) solidAccent else Color.Transparent)
+                                        .clickable {
+                                            if (isSel && tab == TextDialogTab.BORDER) borderEnabled = !borderEnabled
+                                            else if (isSel && tab == TextDialogTab.FILL) fillEnabled = !fillEnabled
+                                            else activeTab = tab
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                        .testTag("text_tab_${tab.name.lowercase()}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (tab != TextDialogTab.TEXT && isActiveFeature) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isSel) Color.White else dotColor)
+                                            )
+                                        }
+                                        Text(
+                                            text = tab.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (isSel) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Always-visible compact Font Size control
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Aa $sizeDisplayVal",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = solidAccent,
+                                maxLines = 1
+                            )
+                            Slider(
+                                value = chosenFontSizeRatio,
+                                onValueChange = { chosenFontSizeRatio = it },
+                                valueRange = 0.018f..0.095f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = solidAccent,
+                                    activeTrackColor = solidAccent
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(28.dp)
+                                    .testTag("add_text_font_size_slider")
+                            )
+                        }
+                    }
+
+                    // Row 3: Contextual controls for active tab (swatches + On/Off + Opacity/Width slider)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (activeTab == TextDialogTab.BORDER || activeTab == TextDialogTab.FILL) {
+                            val isOn = if (activeTab == TextDialogTab.BORDER) borderEnabled else fillEnabled
+                            val toggleAccent = if (activeTab == TextDialogTab.BORDER) borderColor.copy(alpha = 1f) else fillColor.copy(alpha = 1f)
+                            Surface(
+                                onClick = {
+                                    if (activeTab == TextDialogTab.BORDER) borderEnabled = !borderEnabled
+                                    else fillEnabled = !fillEnabled
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isOn) toggleAccent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                border = BorderStroke(1.dp, if (isOn) toggleAccent else MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("text_${activeTab.name.lowercase()}_toggle")
+                            ) {
+                                Text(
+                                    text = if (isOn) "ON" else "OFF",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isOn) toggleAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        val activeColor = when (activeTab) {
+                            TextDialogTab.TEXT -> chosenColor
+                            TextDialogTab.BORDER -> borderColor
+                            TextDialogTab.FILL -> fillColor
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1.1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            EditorSwatches.forEach { swatch ->
+                                val isSel = swatch == activeColor
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(23.dp)
                                         .clip(CircleShape)
                                         .background(swatch)
                                         .border(
-                                            width = if (isSel) 2.2.dp else 1.dp,
+                                            width = if (isSel) 2.dp else 1.dp,
                                             color = if (isSel) MaterialTheme.colorScheme.onSurface
-                                            else Color.White.copy(alpha = 0.75f),
+                                            else Color.White.copy(alpha = 0.78f),
                                             shape = CircleShape
                                         )
-                                        .clickable { chosenColor = swatch },
+                                        .clickable {
+                                            when (activeTab) {
+                                                TextDialogTab.TEXT -> chosenColor = swatch
+                                                TextDialogTab.BORDER -> {
+                                                    borderColor = swatch
+                                                    borderEnabled = true
+                                                }
+                                                TextDialogTab.FILL -> {
+                                                    fillColor = swatch
+                                                    fillEnabled = true
+                                                }
+                                            }
+                                        },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (isSel) {
                                         Icon(
                                             imageVector = Icons.Filled.Check,
                                             contentDescription = "Selected color",
-                                            tint = if (swatch == Color.White) Color.Black else Color.White,
-                                            modifier = Modifier.size(13.dp)
+                                            tint = if (swatch == Color.White || swatch == Color(0xFFFFEB3B)) Color.Black else Color.White,
+                                            modifier = Modifier.size(12.dp)
                                         )
                                     }
                                 }
@@ -261,81 +428,171 @@ fun CompactAddTextDialog(
                         Box(
                             modifier = Modifier
                                 .width(1.dp)
-                                .height(22.dp)
-                                .background(solidAccent.copy(alpha = 0.35f))
+                                .height(20.dp)
+                                .background(solidAccent.copy(alpha = 0.3f))
                         )
 
-                        Row(
-                            modifier = Modifier.weight(0.85f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "${(chosenOpacity * 100f).roundToInt()}%",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = solidAccent
-                            )
-                            Slider(
-                                value = chosenOpacity,
-                                onValueChange = { chosenOpacity = it },
-                                valueRange = 0.15f..1f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = solidAccent,
-                                    activeTrackColor = solidAccent
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("add_text_opacity_slider")
-                            )
+                        when (activeTab) {
+                            TextDialogTab.TEXT -> {
+                                Row(
+                                    modifier = Modifier.weight(0.75f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "${(chosenOpacity * 100f).roundToInt()}%",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = solidAccent,
+                                        maxLines = 1
+                                    )
+                                    Slider(
+                                        value = chosenOpacity,
+                                        onValueChange = { chosenOpacity = it },
+                                        valueRange = 0.15f..1f,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = solidAccent,
+                                            activeTrackColor = solidAccent
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(28.dp)
+                                            .testTag("add_text_opacity_slider")
+                                    )
+                                }
+                            }
+                            TextDialogTab.BORDER -> {
+                                val borderAccent = borderColor.copy(alpha = 1f)
+                                Row(
+                                    modifier = Modifier.weight(0.75f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "${((borderWidthRatio / 0.002f)).roundToInt()}px",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = borderAccent,
+                                        maxLines = 1
+                                    )
+                                    Slider(
+                                        value = borderWidthRatio,
+                                        onValueChange = {
+                                            borderWidthRatio = it
+                                            borderEnabled = true
+                                        },
+                                        valueRange = 0.0015f..0.016f,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = borderAccent,
+                                            activeTrackColor = borderAccent
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(28.dp)
+                                            .testTag("add_text_border_width_slider")
+                                    )
+                                }
+                            }
+                            TextDialogTab.FILL -> {
+                                val fillAccent = fillColor.copy(alpha = 1f)
+                                Row(
+                                    modifier = Modifier.weight(0.75f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "${(fillOpacity * 100f).roundToInt()}%",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = fillAccent,
+                                        maxLines = 1
+                                    )
+                                    Slider(
+                                        value = fillOpacity,
+                                        onValueChange = {
+                                            fillOpacity = it
+                                            fillEnabled = true
+                                        },
+                                        valueRange = 0.08f..1f,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = fillAccent,
+                                            activeTrackColor = fillAccent
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(28.dp)
+                                            .testTag("add_text_fill_opacity_slider")
+                                    )
+                                }
+                            }
                         }
                     }
 
-                    if (availableFonts.isNotEmpty()) {
-                        FontPickerChipRow(
-                            availableFonts = availableFonts,
-                            selectedFontPath = chosenFontPath,
-                            accentColor = solidAccent,
-                            onSelectFontPath = { chosenFontPath = it },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    // Tight footer: Cancel | Colorful Place button
+                    // Row 4: Custom fonts (if any) + tight Cancel | Place footer
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        if (availableFonts.isNotEmpty()) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                FontPickerChipRow(
+                                    availableFonts = availableFonts,
+                                    selectedFontPath = chosenFontPath,
+                                    accentColor = solidAccent,
+                                    onSelectFontPath = { chosenFontPath = it },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+
                         TextButton(
                             onClick = onDismiss,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
-                            Text("Cancel", color = solidAccent)
+                            Text("Cancel", color = solidAccent, style = MaterialTheme.typography.labelMedium)
                         }
-                        Spacer(Modifier.width(4.dp))
                         Button(
                             onClick = {
                                 val trimmed = text.trim()
                                 if (trimmed.isNotEmpty()) {
-                                    onPlace(trimmed, chosenColor, chosenOpacity, chosenFontPath)
+                                    onPlace(
+                                        trimmed,
+                                        TextBoxStyle(
+                                            color = chosenColor,
+                                            opacity = chosenOpacity,
+                                            fontPath = chosenFontPath,
+                                            fontSizeRatio = chosenFontSizeRatio,
+                                            borderEnabled = borderEnabled,
+                                            borderColor = borderColor,
+                                            borderWidthRatio = borderWidthRatio,
+                                            fillEnabled = fillEnabled,
+                                            fillColor = fillColor,
+                                            fillOpacity = fillOpacity
+                                        )
+                                    )
                                 }
                             },
                             enabled = text.isNotBlank(),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = solidAccent,
                                 contentColor = Color.White
                             ),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("add_text_place_button")
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("add_text_place_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.TextFields,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(Modifier.width(5.dp))
-                            Text("Place")
+                            Spacer(Modifier.width(4.dp))
+                            Text("Place", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }

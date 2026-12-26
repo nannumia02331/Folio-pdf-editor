@@ -13,7 +13,7 @@ android {
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.foliopdf.rxkmpq"
+    applicationId = "com.talgol.pdf"
     minSdk = 24
     targetSdk = 37
     versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 2

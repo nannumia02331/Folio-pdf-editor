@@ -73,8 +73,13 @@ object AnnotationSerializer {
             if (ann.fontPath.isNotEmpty()) put("fontPath", ann.fontPath)
             if (ann.noteImagePath.isNotEmpty()) put("noteImg", ann.noteImagePath)
         }
-        if (ann.type == AnnotationType.TEXT_BOX && ann.fontPath.isNotEmpty()) {
-            put("fontPath", ann.fontPath)
+        if (ann.type == AnnotationType.TEXT_BOX) {
+            if (ann.fontPath.isNotEmpty()) put("fontPath", ann.fontPath)
+            put("filled", ann.isFilled)
+            put("fillAlpha", ann.fillOpacity.toDouble())
+            put("tBorder", ann.textBorderEnabled)
+            put("tBorderC", ann.textBorderColorArgb)
+            put("tFillC", ann.textFillColorArgb)
         }
         if (ann.type == AnnotationType.HIGHLIGHT) {
             put("hlStyle", ann.highlightStyle)
@@ -136,6 +141,9 @@ object AnnotationSerializer {
             attachmentSizeRatio = obj.optDouble("attSz", 0.085).toFloat().coerceIn(0.028f, 0.28f),
             attachmentMimeType = obj.optString("attMime", ""),
             noteImagePath = obj.optString("noteImg", ""),
+            textBorderEnabled = obj.optBoolean("tBorder", false),
+            textBorderColorArgb = obj.optLong("tBorderC", 0xFF161D29L),
+            textFillColorArgb = obj.optLong("tFillC", 0xFFFFEB3BL),
             timestamp = obj.optLong("ts", System.currentTimeMillis()),
             points = obj.optJSONArray("pts")?.let { decodePointList(it) }.orEmpty(),
             signatureStrokes = obj.optJSONArray("sig")?.let { decodeStrokes(it) }.orEmpty()
