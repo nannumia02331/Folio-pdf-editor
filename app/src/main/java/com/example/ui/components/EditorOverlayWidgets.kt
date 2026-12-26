@@ -20,7 +20,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -44,22 +47,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -110,6 +122,137 @@ private fun lightenAccent(color: Color, amount: Float = 0.2f): Color = Color(
     blue = (color.blue + amount).coerceAtMost(1f),
     alpha = color.alpha
 )
+
+/**
+ * Vertically ultra-compact slider (~20.dp tall instead of Material 3's 48.dp)
+ * with a sleek gradient track, crisp ringed thumb, tap-to-seek, and smooth dragging.
+ */
+@Composable
+fun SlimSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    activeColor: Color = MaterialTheme.colorScheme.primary,
+    inactiveTrackColor: Color = activeColor.copy(alpha = 0.18f),
+    enabled: Boolean = true,
+    onValueChangeFinished: (() -> Unit)? = null,
+    trackHeight: Dp = 4.dp,
+    thumbDiameter: Dp = 12.dp,
+    height: Dp = 20.dp,
+    modifier: Modifier = Modifier
+) {
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-6f)
+    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    val solidActive = activeColor.copy(alpha = if (enabled) 1f else 0.38f)
+    val lightActive = remember(solidActive) { lightenAccent(solidActive, 0.22f) }
+    var isDragging by remember { mutableStateOf(false) }
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    val latestOnChange by rememberUpdatedState(onValueChange)
+    val latestOnFinish by rememberUpdatedState(onValueChangeFinished)
+    val latestRange by rememberUpdatedState(valueRange)
+
+    fun dispatchX(x: Float) {
+        val currentSpan = (latestRange.endInclusive - latestRange.start).coerceAtLeast(1e-6f)
+        val f = (x / widthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        latestOnChange(latestRange.start + f * currentSpan)
+    }
+
+    Box(
+        modifier = modifier
+            .height(height)
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = value.coerceIn(valueRange.start, valueRange.endInclusive),
+                    range = valueRange
+                )
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    dispatchX(offset.x)
+                    latestOnFinish?.invoke()
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        isDragging = true
+                        dispatchX(offset.x)
+                    },
+                    onDragEnd = {
+                        isDragging = false
+                        latestOnFinish?.invoke()
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                        latestOnFinish?.invoke()
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        dispatchX(change.position.x)
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(height)
+        ) {
+            val thPx = trackHeight.toPx()
+            val baseThumbR = thumbDiameter.toPx() / 2f
+            val padX = baseThumbR + 1.dp.toPx()
+            val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+            val cy = size.height / 2f
+            val thumbX = padX + fraction * usableW
+
+            // Inactive track capsule
+            drawRoundRect(
+                color = if (enabled) inactiveTrackColor else inactiveTrackColor.copy(alpha = 0.45f),
+                topLeft = Offset(padX, cy - thPx / 2f),
+                size = Size(usableW, thPx),
+                cornerRadius = CornerRadius(thPx / 2f, thPx / 2f)
+            )
+            // Active gradient track capsule
+            if (fraction > 0.002f) {
+                val activeW = (thumbX - padX).coerceAtLeast(thPx)
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(lightActive, solidActive),
+                        startX = padX,
+                        endX = padX + activeW
+                    ),
+                    topLeft = Offset(padX, cy - thPx / 2f),
+                    size = Size(activeW, thPx),
+                    cornerRadius = CornerRadius(thPx / 2f, thPx / 2f)
+                )
+            }
+            // Subtle halo while dragging
+            if (isDragging && enabled) {
+                drawCircle(
+                    color = solidActive.copy(alpha = 0.22f),
+                    radius = baseThumbR * 1.55f,
+                    center = Offset(thumbX, cy)
+                )
+            }
+            // Crisp ringed thumb
+            drawCircle(
+                color = Color.White,
+                radius = baseThumbR,
+                center = Offset(thumbX, cy)
+            )
+            drawCircle(
+                color = solidActive,
+                radius = baseThumbR,
+                center = Offset(thumbX, cy),
+                style = Stroke(width = 2.dp.toPx())
+            )
+        }
+    }
+}
 
 data class TextBoxStyle(
     val color: Color,
@@ -163,11 +306,11 @@ fun CompactAddTextDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp),
-            shape = RoundedCornerShape(20.dp),
+                .padding(horizontal = 12.dp),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(
-                width = 1.6.dp,
+                width = 1.4.dp,
                 brush = Brush.linearGradient(
                     listOf(
                         solidAccent.copy(alpha = 0.72f),
@@ -175,8 +318,8 @@ fun CompactAddTextDialog(
                     )
                 )
             ),
-            tonalElevation = 6.dp,
-            shadowElevation = 16.dp
+            tonalElevation = 5.dp,
+            shadowElevation = 14.dp
         ) {
             Column(
                 modifier = Modifier
@@ -194,51 +337,57 @@ fun CompactAddTextDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(4.dp)
+                        .height(3.5.dp)
                         .background(Brush.horizontalGradient(listOf(solidAccent, accentLight, solidAccent.copy(alpha = 0.7f))))
                 )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 3.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    // Row 1: Live-styled input (preview fill + border + font + color) + bare ✘ button
+                    // Row 1: Ultra-compact live-styled input (fill + border + font + color) + bare ✘ button
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        OutlinedTextField(
-                            value = text,
-                            onValueChange = { text = it },
-                            placeholder = {
-                                Text(
-                                    text = "Type text...",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            },
-                            minLines = 1,
-                            maxLines = 2,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                color = chosenColor.copy(alpha = chosenOpacity),
-                                fontSize = previewFontSp,
-                                fontWeight = if (chosenFontPath.isBlank()) FontWeight.SemiBold else FontWeight.Normal,
-                                fontFamily = chosenFontFamily ?: FontFamily.Default
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = if (borderEnabled) borderColor else solidAccent,
-                                unfocusedBorderColor = if (borderEnabled) borderColor.copy(alpha = 0.88f) else solidAccent.copy(alpha = 0.35f),
-                                focusedContainerColor = if (fillEnabled) fillColor.copy(alpha = fillOpacity) else Color.Transparent,
-                                unfocusedContainerColor = if (fillEnabled) fillColor.copy(alpha = fillOpacity) else Color.Transparent,
-                                cursorColor = solidAccent
-                            ),
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("add_text_input")
-                        )
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (fillEnabled) fillColor.copy(alpha = fillOpacity) else MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
+                                .border(
+                                    width = if (borderEnabled) 1.5.dp else 1.dp,
+                                    color = if (borderEnabled) borderColor else solidAccent.copy(alpha = 0.45f),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (text.isEmpty()) {
+                                Text(
+                                    text = "Type text...",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            BasicTextField(
+                                value = text,
+                                onValueChange = { text = it },
+                                maxLines = 2,
+                                cursorBrush = SolidColor(solidAccent),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = chosenColor.copy(alpha = chosenOpacity),
+                                    fontSize = previewFontSp,
+                                    fontWeight = if (chosenFontPath.isBlank()) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontFamily = chosenFontFamily ?: FontFamily.Default
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("add_text_input")
+                            )
+                        }
                         CloseCrossButton(
                             onClick = onDismiss,
                             tint = solidAccent,
@@ -276,26 +425,25 @@ fun CompactAddTextDialog(
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(8.dp))
                                         .background(if (isSel) solidAccent else Color.Transparent)
                                         .clickable {
                                             if (isSel && tab == TextDialogTab.BORDER) borderEnabled = !borderEnabled
                                             else if (isSel && tab == TextDialogTab.FILL) fillEnabled = !fillEnabled
                                             else activeTab = tab
                                         }
-                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
                                         .testTag("text_tab_${tab.name.lowercase()}"),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
                                         if (tab != TextDialogTab.TEXT && isActiveFeature) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(7.dp)
+                                                    .size(6.dp)
                                                     .clip(CircleShape)
                                                     .background(if (isSel) Color.White else dotColor)
                                             )
@@ -311,7 +459,7 @@ fun CompactAddTextDialog(
                             }
                         }
 
-                        // Always-visible compact Font Size control
+                        // Always-visible ultra-slim Font Size slider
                         Row(
                             modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
@@ -323,17 +471,13 @@ fun CompactAddTextDialog(
                                 color = solidAccent,
                                 maxLines = 1
                             )
-                            Slider(
+                            SlimSlider(
                                 value = chosenFontSizeRatio,
                                 onValueChange = { chosenFontSizeRatio = it },
                                 valueRange = 0.018f..0.095f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = solidAccent,
-                                    activeTrackColor = solidAccent
-                                ),
+                                activeColor = solidAccent,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(28.dp)
                                     .testTag("add_text_font_size_slider")
                             )
                         }
@@ -350,23 +494,23 @@ fun CompactAddTextDialog(
                         if (activeTab == TextDialogTab.BORDER || activeTab == TextDialogTab.FILL) {
                             val isOn = if (activeTab == TextDialogTab.BORDER) borderEnabled else fillEnabled
                             val toggleAccent = if (activeTab == TextDialogTab.BORDER) borderColor.copy(alpha = 1f) else fillColor.copy(alpha = 1f)
-                            Surface(
-                                onClick = {
-                                    if (activeTab == TextDialogTab.BORDER) borderEnabled = !borderEnabled
-                                    else fillEnabled = !fillEnabled
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isOn) toggleAccent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                border = BorderStroke(1.dp, if (isOn) toggleAccent else MaterialTheme.colorScheme.outlineVariant),
+                            Box(
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("text_${activeTab.name.lowercase()}_toggle")
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isOn) toggleAccent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                    .border(1.dp, if (isOn) toggleAccent else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        if (activeTab == TextDialogTab.BORDER) borderEnabled = !borderEnabled
+                                        else fillEnabled = !fillEnabled
+                                    }
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                                    .testTag("text_${activeTab.name.lowercase()}_toggle"),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = if (isOn) "ON" else "OFF",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = if (isOn) toggleAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                     maxLines = 1
                                 )
                             }
@@ -381,15 +525,14 @@ fun CompactAddTextDialog(
                             modifier = Modifier
                                 .weight(1.1f)
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             EditorSwatches.forEach { swatch ->
                                 val isSel = swatch == activeColor
                                 Box(
                                     modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .size(23.dp)
+                                        .size(22.dp)
                                         .clip(CircleShape)
                                         .background(swatch)
                                         .border(
@@ -428,7 +571,7 @@ fun CompactAddTextDialog(
                         Box(
                             modifier = Modifier
                                 .width(1.dp)
-                                .height(20.dp)
+                                .height(18.dp)
                                 .background(solidAccent.copy(alpha = 0.3f))
                         )
 
@@ -445,17 +588,13 @@ fun CompactAddTextDialog(
                                         color = solidAccent,
                                         maxLines = 1
                                     )
-                                    Slider(
+                                    SlimSlider(
                                         value = chosenOpacity,
                                         onValueChange = { chosenOpacity = it },
                                         valueRange = 0.15f..1f,
-                                        colors = SliderDefaults.colors(
-                                            thumbColor = solidAccent,
-                                            activeTrackColor = solidAccent
-                                        ),
+                                        activeColor = solidAccent,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(28.dp)
                                             .testTag("add_text_opacity_slider")
                                     )
                                 }
@@ -473,20 +612,16 @@ fun CompactAddTextDialog(
                                         color = borderAccent,
                                         maxLines = 1
                                     )
-                                    Slider(
+                                    SlimSlider(
                                         value = borderWidthRatio,
                                         onValueChange = {
                                             borderWidthRatio = it
                                             borderEnabled = true
                                         },
                                         valueRange = 0.0015f..0.016f,
-                                        colors = SliderDefaults.colors(
-                                            thumbColor = borderAccent,
-                                            activeTrackColor = borderAccent
-                                        ),
+                                        activeColor = borderAccent,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(28.dp)
                                             .testTag("add_text_border_width_slider")
                                     )
                                 }
@@ -504,20 +639,16 @@ fun CompactAddTextDialog(
                                         color = fillAccent,
                                         maxLines = 1
                                     )
-                                    Slider(
+                                    SlimSlider(
                                         value = fillOpacity,
                                         onValueChange = {
                                             fillOpacity = it
                                             fillEnabled = true
                                         },
                                         valueRange = 0.08f..1f,
-                                        colors = SliderDefaults.colors(
-                                            thumbColor = fillAccent,
-                                            activeTrackColor = fillAccent
-                                        ),
+                                        activeColor = fillAccent,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(28.dp)
                                             .testTag("add_text_fill_opacity_slider")
                                     )
                                 }
@@ -547,52 +678,56 @@ fun CompactAddTextDialog(
                             Spacer(Modifier.weight(1f))
                         }
 
-                        TextButton(
-                            onClick = onDismiss,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Text("Cancel", color = solidAccent, style = MaterialTheme.typography.labelMedium)
-                        }
-                        Button(
-                            onClick = {
-                                val trimmed = text.trim()
-                                if (trimmed.isNotEmpty()) {
-                                    onPlace(
-                                        trimmed,
-                                        TextBoxStyle(
-                                            color = chosenColor,
-                                            opacity = chosenOpacity,
-                                            fontPath = chosenFontPath,
-                                            fontSizeRatio = chosenFontSizeRatio,
-                                            borderEnabled = borderEnabled,
-                                            borderColor = borderColor,
-                                            borderWidthRatio = borderWidthRatio,
-                                            fillEnabled = fillEnabled,
-                                            fillColor = fillColor,
-                                            fillOpacity = fillOpacity
-                                        )
-                                    )
-                                }
-                            },
-                            enabled = text.isNotBlank(),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = solidAccent,
-                                contentColor = Color.White
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        Box(
                             modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("add_text_place_button")
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onDismiss)
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.TextFields,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text("Place", style = MaterialTheme.typography.labelMedium)
+                            Text("Cancel", color = solidAccent, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+                        }
+                        val canPlaceText = text.isNotBlank()
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (canPlaceText) solidAccent else solidAccent.copy(alpha = 0.35f))
+                                .clickable(enabled = canPlaceText) {
+                                    val trimmed = text.trim()
+                                    if (trimmed.isNotEmpty()) {
+                                        onPlace(
+                                            trimmed,
+                                            TextBoxStyle(
+                                                color = chosenColor,
+                                                opacity = chosenOpacity,
+                                                fontPath = chosenFontPath,
+                                                fontSizeRatio = chosenFontSizeRatio,
+                                                borderEnabled = borderEnabled,
+                                                borderColor = borderColor,
+                                                borderWidthRatio = borderWidthRatio,
+                                                fillEnabled = fillEnabled,
+                                                fillColor = fillColor,
+                                                fillOpacity = fillOpacity
+                                            )
+                                        )
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .testTag("add_text_place_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.TextFields,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text("Place", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                            }
                         }
                     }
                 }

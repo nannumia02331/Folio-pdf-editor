@@ -32,6 +32,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AudioFile
@@ -286,15 +288,15 @@ fun FontManagerDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(22.dp),
+                .padding(horizontal = 12.dp),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(
-                width = 1.6.dp,
+                width = 1.4.dp,
                 brush = Brush.linearGradient(listOf(fontPrimary.copy(alpha = 0.65f), fontAccent.copy(alpha = 0.45f)))
             ),
-            tonalElevation = 6.dp,
-            shadowElevation = 16.dp
+            tonalElevation = 5.dp,
+            shadowElevation = 14.dp
         ) {
             Column(
                 modifier = Modifier
@@ -308,14 +310,14 @@ fun FontManagerDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
+                        .height(3.5.dp)
                         .background(Brush.horizontalGradient(listOf(fontPrimary, fontAccent, fontPrimary.copy(alpha = 0.7f))))
                 )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -771,15 +773,15 @@ fun AddAttachmentDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(22.dp),
+                .padding(horizontal = 12.dp),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(
-                width = 1.6.dp,
+                width = 1.4.dp,
                 brush = Brush.linearGradient(listOf(solidAccent.copy(alpha = 0.72f), accentLight.copy(alpha = 0.48f)))
             ),
-            tonalElevation = 6.dp,
-            shadowElevation = 16.dp
+            tonalElevation = 5.dp,
+            shadowElevation = 14.dp
         ) {
             Column(
                 modifier = Modifier
@@ -793,14 +795,14 @@ fun AddAttachmentDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
+                        .height(3.5.dp)
                         .background(Brush.horizontalGradient(listOf(solidAccent, accentLight, solidAccent.copy(alpha = 0.7f))))
                 )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 3.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     // Row 1: Kind switcher pills (Image | Video | Audio | Link) + bare ✘ close
                     Row(
@@ -819,26 +821,25 @@ fun AddAttachmentDialog(
                                         selectedColorArgb = withColorAlpha(k.defaultColorArgb(), selectedOpacity)
                                     }
                                 },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 color = if (isSel) Color(k.defaultColorArgb().toInt()).copy(alpha = 0.16f)
                                 else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = if (isSel) BorderStroke(1.5.dp, Color(k.defaultColorArgb().toInt())) else null,
+                                border = if (isSel) BorderStroke(1.4.dp, Color(k.defaultColorArgb().toInt())) else null,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .minimumInteractiveComponentSize()
                                     .testTag("attach_kind_${k.name.lowercase()}")
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp),
+                                    modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)
                                 ) {
                                     Icon(
                                         imageVector = k.toVector(),
                                         contentDescription = k.labelEn,
                                         tint = if (isSel) Color(k.defaultColorArgb().toInt())
                                         else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
                                     Text(
                                         text = k.labelEn,
@@ -862,24 +863,39 @@ fun AddAttachmentDialog(
 
                     // Row 2: Picker button OR Link input (link text never appears on PDF!)
                     if (kind == AttachmentKind.LINK) {
-                        OutlinedTextField(
-                            value = linkUrl,
-                            onValueChange = { linkUrl = it; errorMsg = null },
-                            placeholder = { Text("https://example.com") },
-                            singleLine = true,
-                            leadingIcon = {
-                                Icon(Icons.Filled.Link, contentDescription = null, tint = solidAccent, modifier = Modifier.size(18.dp))
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = solidAccent,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                                cursorColor = solidAccent
-                            ),
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("attach_link_input")
-                        )
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f))
+                                .border(1.dp, solidAccent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Filled.Link, contentDescription = null, tint = solidAccent, modifier = Modifier.size(16.dp))
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (linkUrl.isEmpty()) {
+                                    Text(
+                                        text = "https://example.com",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                                    )
+                                }
+                                BasicTextField(
+                                    value = linkUrl,
+                                    onValueChange = { linkUrl = it; errorMsg = null },
+                                    singleLine = true,
+                                    cursorBrush = SolidColor(solidAccent),
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("attach_link_input")
+                                )
+                            }
+                        }
                     } else {
                         OutlinedButton(
                             onClick = {
@@ -895,10 +911,12 @@ fun AddAttachmentDialog(
                                 }
                             },
                             enabled = !isCopying,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.2.dp, solidAccent.copy(alpha = 0.65f)),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .height(36.dp)
                                 .testTag("attach_pick_file_button")
                         ) {
                             Icon(
@@ -939,8 +957,7 @@ fun AddAttachmentDialog(
                                 val isSel = stripColorAlpha(argb) == currentRgb
                                 Box(
                                     modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .size(24.dp)
+                                        .size(22.dp)
                                         .clip(CircleShape)
                                         .background(c)
                                         .border(
@@ -986,11 +1003,11 @@ fun AddAttachmentDialog(
                                     color = solidAccent
                                 )
                             }
-                            Slider(
+                            SlimSlider(
                                 value = selectedOpacity,
                                 onValueChange = { selectedColorArgb = withColorAlpha(selectedColorArgb, it) },
                                 valueRange = 0.2f..1f,
-                                colors = SliderDefaults.colors(thumbColor = solidAccent, activeTrackColor = solidAccent),
+                                activeColor = solidAccent,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -1003,16 +1020,16 @@ fun AddAttachmentDialog(
                                     color = solidAccent
                                 )
                             }
-                            Slider(
+                            SlimSlider(
                                 value = sizeRatio,
                                 onValueChange = { sizeRatio = it },
                                 valueRange = 0.028f..0.28f,
-                                colors = SliderDefaults.colors(thumbColor = solidAccent, activeTrackColor = solidAccent),
+                                activeColor = solidAccent,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
-                        val previewDp = (16f + ((sizeRatio - 0.028f) / (0.28f - 0.028f)) * 30f).dp
-                        Box(modifier = Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+                        val previewDp = (16f + ((sizeRatio - 0.028f) / (0.28f - 0.028f)) * 22f).dp
+                        Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                             AttachmentBadge(
                                 kind = kind,
                                 color = selectedColor,
@@ -1022,7 +1039,7 @@ fun AddAttachmentDialog(
                         }
                     }
 
-                    // Row 5: Footer Cancel / Attach
+                    // Row 5: Tight Footer Cancel / Attach
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -1037,34 +1054,44 @@ fun AddAttachmentDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                         } ?: Spacer(Modifier.weight(1f))
-                        TextButton(
-                            onClick = onDismiss,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                        ) { Text("Cancel", color = solidAccent) }
-                        Spacer(Modifier.width(4.dp))
-                        Button(
-                            onClick = {
-                                if (kind == AttachmentKind.LINK) {
-                                    val url = AttachmentHelper.normalizeWebUrl(linkUrl)
-                                    if (url == null) {
-                                        errorMsg = "Enter a valid link URL."
-                                    } else {
-                                        onPlace(kind, url, kind.mimeType, selectedColorArgb, sizeRatio, showCircle)
-                                    }
-                                } else {
-                                    val file = pendingFile ?: return@Button
-                                    onPlace(kind, file.filePath, file.mimeType, selectedColorArgb, sizeRatio, showCircle)
-                                }
-                            },
-                            enabled = canPlace,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = solidAccent),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("attach_place_button")
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onDismiss)
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Filled.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Attach")
+                            Text("Cancel", color = solidAccent, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (canPlace) solidAccent else solidAccent.copy(alpha = 0.35f))
+                                .clickable(enabled = canPlace) {
+                                    if (kind == AttachmentKind.LINK) {
+                                        val url = AttachmentHelper.normalizeWebUrl(linkUrl)
+                                        if (url == null) {
+                                            errorMsg = "Enter a valid link URL."
+                                        } else {
+                                            onPlace(kind, url, kind.mimeType, selectedColorArgb, sizeRatio, showCircle)
+                                        }
+                                    } else {
+                                        val file = pendingFile ?: return@clickable
+                                        onPlace(kind, file.filePath, file.mimeType, selectedColorArgb, sizeRatio, showCircle)
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .testTag("attach_place_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Filled.AttachFile, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                Text("Attach", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                            }
                         }
                     }
                 }

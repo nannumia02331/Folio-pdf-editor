@@ -617,7 +617,7 @@ fun WatermarkDialog(
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 OutlinedTextField(
                     value = wmText,
@@ -626,24 +626,55 @@ fun WatermarkDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Opacity: ${(opacity * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
-                Slider(value = opacity, onValueChange = { opacity = it }, valueRange = 0.08f..0.75f)
-                Text("Angle: ${angle.toInt()}°", style = MaterialTheme.typography.labelLarge)
-                Slider(value = angle, onValueChange = { angle = it }, valueRange = -60f..60f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Opacity ${(opacity * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.width(74.dp)
+                    )
+                    SlimSlider(
+                        value = opacity,
+                        onValueChange = { opacity = it },
+                        valueRange = 0.08f..0.75f,
+                        activeColor = selectedColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Angle ${angle.toInt()}°",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.width(74.dp)
+                    )
+                    SlimSlider(
+                        value = angle,
+                        onValueChange = { angle = it },
+                        valueRange = -60f..60f,
+                        activeColor = selectedColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     EditorSwatches.take(6).forEach { color ->
                         val isSel = color == selectedColor
                         Box(
                             modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(34.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
                                 .background(color)
                                 .border(
-                                    width = if (isSel) 3.dp else 1.dp,
+                                    width = if (isSel) 2.5.dp else 1.dp,
                                     color = if (isSel) MaterialTheme.colorScheme.onSurface else Color.Transparent,
                                     shape = CircleShape
                                 )

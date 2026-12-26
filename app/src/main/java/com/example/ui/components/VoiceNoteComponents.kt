@@ -355,7 +355,7 @@ fun VoiceOpacitySliderRow(
                 color = solidAccent
             )
         }
-        Slider(
+        SlimSlider(
             value = localOpacity,
             onValueChange = {
                 localOpacity = it
@@ -363,10 +363,7 @@ fun VoiceOpacitySliderRow(
             },
             onValueChangeFinished = { onOpacityChange(localOpacity) },
             valueRange = 0.05f..1f,
-            colors = SliderDefaults.colors(
-                thumbColor = solidAccent,
-                activeTrackColor = solidAccent
-            ),
+            activeColor = solidAccent,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("voice_opacity_slider")
@@ -430,15 +427,12 @@ fun VoiceSizeSliderRow(
                 ) {
                     Text("−", style = MaterialTheme.typography.titleMedium, color = solidAccent)
                 }
-                Slider(
+                SlimSlider(
                     value = localRatio,
                     onValueChange = { localRatio = it },
                     onValueChangeFinished = { onSizeChange(localRatio) },
                     valueRange = minR..maxR,
-                    colors = SliderDefaults.colors(
-                        thumbColor = solidAccent,
-                        activeTrackColor = solidAccent
-                    ),
+                    activeColor = solidAccent,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("voice_size_slider")
@@ -596,15 +590,15 @@ fun AddVoiceNoteDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(22.dp),
+                .padding(horizontal = 12.dp),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(
-                width = 1.6.dp,
+                width = 1.4.dp,
                 brush = Brush.linearGradient(listOf(solidAccent.copy(alpha = 0.72f), accentLight.copy(alpha = 0.48f)))
             ),
-            tonalElevation = 6.dp,
-            shadowElevation = 16.dp
+            tonalElevation = 5.dp,
+            shadowElevation = 14.dp
         ) {
             Column(
                 modifier = Modifier
@@ -618,14 +612,14 @@ fun AddVoiceNoteDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
+                        .height(3.5.dp)
                         .background(Brush.horizontalGradient(listOf(solidAccent, accentLight, solidAccent.copy(alpha = 0.7f))))
                 )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 3.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     // Row 1: Segmented Pill Switch + bare ✘ close (Record starts/stops directly when in Record mode!)
                     Row(
@@ -665,30 +659,30 @@ fun AddVoiceNoteDialog(
                                 } else null,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(42.dp)
+                                    .height(32.dp)
                                     .testTag("voice_record_switch")
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(horizontal = 10.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp)
                                 ) {
                                     Icon(
                                         imageVector = if (isRecording) Icons.Filled.Stop else Icons.Filled.Mic,
                                         contentDescription = if (isRecording) "Stop recording" else "Record audio",
                                         tint = if (isRecordTab || isRecording) recordActiveColor else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier
-                                            .size(20.dp)
+                                            .size(17.dp)
                                             .scale(if (isRecording) pulseScale else 1f)
                                     )
-                                    Spacer(Modifier.width(6.dp))
+                                    Spacer(Modifier.width(5.dp))
                                     Text(
                                         text = when {
                                             isRecording -> formatDurationMs(recordElapsedMs)
                                             isRecordTab && pendingAudio != null -> "Record"
                                             else -> "Record"
                                         },
-                                        style = MaterialTheme.typography.titleSmall.copy(
+                                        style = MaterialTheme.typography.labelLarge.copy(
                                             fontWeight = if (isRecordTab) FontWeight.Bold else FontWeight.Medium
                                         ),
                                         color = if (isRecordTab || isRecording) recordActiveColor else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -712,7 +706,7 @@ fun AddVoiceNoteDialog(
                                 } else null,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(42.dp)
+                                    .height(32.dp)
                                     .testTag("voice_storage_switch")
                             ) {
                                 Row(
@@ -768,12 +762,11 @@ fun AddVoiceNoteDialog(
                                 val isSel = stripColorAlpha(argb) == currentRgb
                                 Box(
                                     modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .size(26.dp)
+                                        .size(23.dp)
                                         .clip(CircleShape)
                                         .background(c)
                                         .border(
-                                            width = if (isSel) 2.5.dp else 1.dp,
+                                            width = if (isSel) 2.2.dp else 1.dp,
                                             color = if (isSel) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.7f),
                                             shape = CircleShape
                                         )
@@ -787,7 +780,7 @@ fun AddVoiceNoteDialog(
                                             imageVector = Icons.Filled.Check,
                                             contentDescription = "Selected voice color",
                                             tint = Color.White,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(13.dp)
                                         )
                                     }
                                 }
@@ -800,11 +793,11 @@ fun AddVoiceNoteDialog(
                         )
                     }
 
-                    // Row 3: Opacity | Divider | Size + Live colorful mic badge preview
+                    // Row 3: Slim Opacity | Divider | Slim Size + Live colorful mic badge preview
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
@@ -813,24 +806,21 @@ fun AddVoiceNoteDialog(
                             ) {
                                 Text(
                                     text = "Opacity",
-                                    style = MaterialTheme.typography.labelMedium
+                                    style = MaterialTheme.typography.labelSmall
                                 )
                                 Text(
                                     text = "${(selectedOpacity * 100f).roundToInt()}%",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = solidAccent
                                 )
                             }
-                            Slider(
+                            SlimSlider(
                                 value = selectedOpacity,
                                 onValueChange = { alpha ->
                                     selectedColorArgb = withColorAlpha(selectedColorArgb, alpha)
                                 },
                                 valueRange = 0.05f..1f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = solidAccent,
-                                    activeTrackColor = solidAccent
-                                ),
+                                activeColor = solidAccent,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("add_voice_opacity_slider")
@@ -839,9 +829,9 @@ fun AddVoiceNoteDialog(
 
                         Box(
                             modifier = Modifier
-                                .width(1.5.dp)
-                                .height(34.dp)
-                                .background(solidAccent.copy(alpha = 0.6f))
+                                .width(1.dp)
+                                .height(24.dp)
+                                .background(solidAccent.copy(alpha = 0.5f))
                         )
 
                         Column(modifier = Modifier.weight(1f)) {
@@ -851,32 +841,29 @@ fun AddVoiceNoteDialog(
                             ) {
                                 Text(
                                     text = "Size",
-                                    style = MaterialTheme.typography.labelMedium
+                                    style = MaterialTheme.typography.labelSmall
                                 )
                                 Text(
                                     text = "$sizePct%",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = solidAccent
                                 )
                             }
-                            Slider(
+                            SlimSlider(
                                 value = sizeRatio,
                                 onValueChange = { sizeRatio = it },
                                 valueRange = 0.028f..0.28f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = solidAccent,
-                                    activeTrackColor = solidAccent
-                                ),
+                                activeColor = solidAccent,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("add_voice_size_slider")
                             )
                         }
 
-                        val previewDp = (16f + ((sizeRatio - 0.028f) / (0.28f - 0.028f)) * 34f).dp
+                        val previewDp = (16f + ((sizeRatio - 0.028f) / (0.28f - 0.028f)) * 24f).dp
                         Box(
                             modifier = Modifier
-                                .size(50.dp)
+                                .size(38.dp)
                                 .scale(if (isRecording) pulseScale else 1f)
                                 .clickable { if (tab == 0) toggleRecording() },
                             contentAlignment = Alignment.Center
@@ -927,33 +914,43 @@ fun AddVoiceNoteDialog(
                                 }
                             }
                         }
-                        TextButton(
-                            onClick = {
-                                if (isRecording) recorder.cancelRecording()
-                                onDismiss()
-                            },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    if (isRecording) recorder.cancelRecording()
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text("Cancel", color = solidAccent)
+                            Text("Cancel", color = solidAccent, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
                         }
-                        Button(
-                            onClick = {
-                                val audio = pendingAudio ?: return@Button
-                                onSave(audio, selectedColorArgb, sizeRatio, showCircle, label.trim().ifBlank { "Voice Note" })
-                            },
-                            enabled = pendingAudio != null && !isRecording,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = solidAccent),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                            modifier = Modifier.testTag("save_voice_button")
+                        val canPlaceVoice = pendingAudio != null && !isRecording
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (canPlaceVoice) solidAccent else solidAccent.copy(alpha = 0.35f))
+                                .clickable(enabled = canPlaceVoice) {
+                                    val audio = pendingAudio ?: return@clickable
+                                    onSave(audio, selectedColorArgb, sizeRatio, showCircle, label.trim().ifBlank { "Voice Note" })
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .testTag("save_voice_button"),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Mic,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text("Place")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Mic,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text("Place", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                            }
                         }
                     }
                 }
@@ -1038,17 +1035,17 @@ fun VoicePlayerDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(4.dp)
+                        .height(3.dp)
                         .background(Brush.horizontalGradient(listOf(solidAccent, accentLight, solidAccent.copy(alpha = 0.7f))))
                 )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Slider(
+                    SlimSlider(
                         value = progressMs.toFloat().coerceIn(0f, totalMs.coerceAtLeast(1L).toFloat()),
                         onValueChange = { pos ->
                             progressMs = pos.toLong()
@@ -1056,10 +1053,7 @@ fun VoicePlayerDialog(
                         },
                         enabled = mediaPlayer != null,
                         valueRange = 0f..totalMs.coerceAtLeast(1L).toFloat(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = solidAccent,
-                            activeTrackColor = solidAccent
-                        ),
+                        activeColor = solidAccent,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("voice_duration_slider")

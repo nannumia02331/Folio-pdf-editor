@@ -158,6 +158,7 @@ import com.example.pdf.WordBoxDetector
 import com.example.ui.components.AddAttachmentDialog
 import com.example.ui.components.AddCommentDialog
 import com.example.ui.components.AddVoiceNoteDialog
+import com.example.ui.components.SlimSlider
 import com.example.ui.components.TextBoxStyle
 import com.example.ui.components.ArrowStylePickerRow
 import com.example.ui.components.AttachmentKindPickerRow
@@ -2022,12 +2023,13 @@ private fun ToolOptionsStrip(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Slider(
+                            SlimSlider(
                                 value = strokeRatio,
                                 onValueChange = onStrokeChange,
                                 valueRange = 0.0005f..0.024f,
+                                activeColor = selectedColor,
                                 modifier = Modifier
-                                    .width(88.dp)
+                                    .width(84.dp)
                                     .testTag("tool_thickness_slider")
                             )
                         }
@@ -2040,12 +2042,13 @@ private fun ToolOptionsStrip(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Slider(
+                            SlimSlider(
                                 value = selectedOpacity,
                                 onValueChange = onOpacityChange,
                                 valueRange = 0.1f..1f,
+                                activeColor = selectedColor,
                                 modifier = Modifier
-                                    .width(84.dp)
+                                    .width(80.dp)
                                     .testTag("shape_border_opacity_slider")
                             )
                         }
@@ -2059,12 +2062,13 @@ private fun ToolOptionsStrip(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Slider(
+                                SlimSlider(
                                     value = shapeFillOpacity,
                                     onValueChange = onShapeFillOpacityChange,
                                     valueRange = 0.05f..1f,
+                                    activeColor = selectedColor,
                                     modifier = Modifier
-                                        .width(88.dp)
+                                        .width(82.dp)
                                         .testTag("shape_opacity_slider")
                                 )
                             }
@@ -2079,12 +2083,13 @@ private fun ToolOptionsStrip(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Slider(
+                                SlimSlider(
                                     value = shapeCornerRadius,
                                     onValueChange = onShapeCornerRadiusChange,
                                     valueRange = 0f..0.45f,
+                                    activeColor = selectedColor,
                                     modifier = Modifier
-                                        .width(88.dp)
+                                        .width(82.dp)
                                         .testTag("shape_corner_slider")
                                 )
                             }
@@ -2111,8 +2116,8 @@ private fun ToolOptionsStrip(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (showArrowPicker) {
                         ArrowStylePickerRow(
@@ -2189,10 +2194,11 @@ private fun ToolOptionsStrip(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Slider(
+                                SlimSlider(
                                     value = strokeRatio,
                                     onValueChange = onStrokeChange,
                                     valueRange = 0.0005f..0.024f,
+                                    activeColor = selectedColor,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("tool_thickness_slider")
@@ -2209,10 +2215,11 @@ private fun ToolOptionsStrip(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Slider(
+                            SlimSlider(
                                 value = selectedOpacity,
                                 onValueChange = onOpacityChange,
                                 valueRange = 0.1f..1f,
+                                activeColor = selectedColor,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("tool_opacity_slider")
