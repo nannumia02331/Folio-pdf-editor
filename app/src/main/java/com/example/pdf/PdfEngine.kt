@@ -394,24 +394,22 @@ object PdfEngine {
                 PdfRenderer(fd).use { renderer ->
                     val count = renderer.pageCount
                     if (count <= 0) return@withContext false
-                    val maxSide = when {
-                        count > 20 -> 900f
-                        count > 10 -> 1000f
-                        else -> 1140f
-                    }
-                    val jpegQuality = if (count > 20) 72 else 78
+                    // Preserve full crisp PDF quality unless user explicitly runs manual Compress PDF
+                    val targetMaxSide = 2200f
+                    val jpegQuality = 95
+                    val baos = ByteArrayOutputStream(256 * 1024)
 
                     FastJpegPdfWriter(tmpFile, count).use { writer ->
                         for (idx in 0 until count) {
                             renderer.openPage(idx).use { srcPage ->
                                 val w = srcPage.width.coerceAtLeast(1)
                                 val h = srcPage.height.coerceAtLeast(1)
-                                val scale = (maxSide / max(w, h)).coerceIn(0.65f, 1.85f)
-                                val bmpW = (w * scale).toInt().coerceIn(64, 1800)
-                                val bmpH = (h * scale).toInt().coerceIn(64, 2400)
+                                val scale = (targetMaxSide / max(w, h)).coerceIn(1.5f, 2.5f)
+                                val bmpW = (w * scale).toInt().coerceIn(64, 2400)
+                                val bmpH = (h * scale).toInt().coerceIn(64, 3400)
                                 val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
                                 bmp.eraseColor(Color.WHITE)
-                                srcPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                srcPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
 
                                 val canvas = Canvas(bmp)
                                 canvas.save()
@@ -426,7 +424,7 @@ object PdfEngine {
                                 }
                                 canvas.restore()
 
-                                val baos = ByteArrayOutputStream(64 * 1024)
+                                baos.reset()
                                 bmp.compress(Bitmap.CompressFormat.JPEG, jpegQuality, baos)
                                 bmp.recycle()
                                 writer.writePage(

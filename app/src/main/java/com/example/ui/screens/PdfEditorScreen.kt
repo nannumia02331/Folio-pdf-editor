@@ -62,6 +62,7 @@ import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.FormatUnderlined
 import androidx.compose.material.icons.filled.HideSource
 import androidx.compose.material.icons.filled.Highlight
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NorthEast
@@ -375,6 +376,7 @@ fun PdfEditorScreen(
     var showMenu by remember { mutableStateOf(false) }
     var showGoToPageDialog by remember { mutableStateOf(false) }
     var showSaveDialog by remember { mutableStateOf(false) }
+    var showFlattenConfirmDialog by remember { mutableStateOf(false) }
     var showFontManager by remember { mutableStateOf(false) }
     var showTextDialogAt by remember { mutableStateOf<Pair<Int, NormalizedPoint>?>(null) }
     var showNoteDialogAt by remember { mutableStateOf<Pair<Int, NormalizedPoint>?>(null) }
@@ -585,6 +587,12 @@ fun PdfEditorScreen(
                                 leadingIcon = { Icon(Icons.Filled.FindInPage, null) },
                                 modifier = Modifier.testTag("menu_go_to_page"),
                                 onClick = { showMenu = false; showGoToPageDialog = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Flatten Save") },
+                                leadingIcon = { Icon(Icons.Filled.Layers, null) },
+                                modifier = Modifier.testTag("menu_flatten_save"),
+                                onClick = { showMenu = false; showFlattenConfirmDialog = true }
                             )
                             HorizontalDivider()
                             ReadingTheme.entries.forEach { rt ->
@@ -868,7 +876,7 @@ fun PdfEditorScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Redaction Mode: Drag boxes over sensitive info, then tap Save to burn permanently.",
+                        text = "Redaction Mode: Drag boxes over sensitive info, then use Menu → Flatten Save to burn permanently.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFFFD8C8),
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
@@ -901,7 +909,7 @@ fun PdfEditorScreen(
                                             if (pressedCount >= 2) {
                                                 val zoomChange = event.calculateZoom()
                                                 val panChange = event.calculatePan()
-                                                val nextScale = (scale * zoomChange).coerceIn(1f, 4f)
+                                                val nextScale = (scale * zoomChange).coerceIn(1f, 12f)
                                                 scale = nextScale
                                                 if (nextScale > 1.01f) {
                                                     val maxPanX = (viewportWPx * (nextScale - 1f)) / 2f
@@ -976,6 +984,18 @@ fun PdfEditorScreen(
                                         pageBitmaps[pageIdx] = rendered
                                         if (pageIdx == 0) {
                                             defaultPageAspect = rendered.width.toFloat() / rendered.height.coerceAtLeast(1)
+                                        }
+                                    }
+                                }
+                            }
+                            // Boost visible page resolution when zoomed in far for razor-sharp text
+                            LaunchedEffect(doc.filePath, doc.fileSizeBytes, pageIdx, currentPage, scale >= 2.2f) {
+                                if (scale >= 2.2f && pageIdx == currentPage) {
+                                    val existing = pageBitmaps[pageIdx]
+                                    if (existing != null && existing.width < 2000) {
+                                        val hiRes = PdfEngine.renderPageBitmap(pdfFile, pageIdx, targetWidthPx = 2200)
+                                        if (hiRes != null) {
+                                            pageBitmaps[pageIdx] = hiRes
                                         }
                                     }
                                 }
@@ -1778,36 +1798,67 @@ fun PdfEditorScreen(
         )
     }
 
-    // Save & Flatten Dialog
+    // Fast Non-Destructive Save Dialog (all edits stay editable, movable, and erasable!)
     if (showSaveDialog) {
         AlertDialog(
             onDismissRequest = { showSaveDialog = false },
-            title = { Text("Save & Flatten PDF") },
+            title = { Text("Save PDF") },
             text = {
                 Text(
-                    if (hasRedactions) {
-                        "Saving will permanently burn all annotations, signatures, stamps, and BLACK REDACTION boxes into the PDF pages. Comment & voice icons remain interactive inside TalGol PDF."
-                    } else {
-                        "Flatten all edits, annotations, stamps, and signatures directly into the PDF file so any viewer can see them. Comment & voice icons remain interactive inside TalGol PDF."
-                    }
+                    "Save your edits quickly without flattening or losing quality. You can edit, move, or erase any item anytime."
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
                         showSaveDialog = false
-                        onFlattenSave(annotationsMap, false)
+                        onSaveDraftAnnotations(snapshotMap(annotationsMap))
+                        onSaveBookmarks(bookmarks)
+                        hasUnsavedFlattens = false
+                        Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
                     },
-                    modifier = Modifier.testTag("confirm_save_overwrite")
-                ) { Text("Save & Flatten") }
+                    modifier = Modifier.testTag("confirm_save_button")
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Permanent Flatten Save Confirmation Dialog (accessed from 3-dot menu below Go to Page)
+    if (showFlattenConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showFlattenConfirmDialog = false },
+            title = { Text("Flatten Save PDF?") },
+            text = {
+                Text(
+                    if (hasRedactions) {
+                        "Are you sure? This will permanently burn all edits, signatures, stamps, and redaction boxes into the PDF pages so they cannot be edited, moved, or erased later. Original page quality is preserved. Comment, voice & attachment icons stay interactive inside TalGol PDF."
+                    } else {
+                        "Are you sure? This will permanently burn all edits, annotations, stamps, and signatures into the PDF pages so they cannot be edited, moved, or erased later. Original page quality is preserved. Comment, voice & attachment icons stay interactive inside TalGol PDF."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showFlattenConfirmDialog = false
+                        onFlattenSave(snapshotMap(annotationsMap), false)
+                    },
+                    modifier = Modifier.testTag("confirm_flatten_save")
+                ) { Text("Flatten Save") }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = {
-                        showSaveDialog = false
-                        onFlattenSave(annotationsMap, true)
-                    }) { Text("Save Copy") }
-                    TextButton(onClick = { showSaveDialog = false }) { Text("Cancel") }
+                    TextButton(
+                        onClick = {
+                            showFlattenConfirmDialog = false
+                            onFlattenSave(snapshotMap(annotationsMap), true)
+                        },
+                        modifier = Modifier.testTag("confirm_flatten_save_copy")
+                    ) { Text("Save Copy") }
+                    TextButton(onClick = { showFlattenConfirmDialog = false }) { Text("Cancel") }
                 }
             }
         )

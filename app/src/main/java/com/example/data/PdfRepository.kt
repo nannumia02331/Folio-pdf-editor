@@ -194,7 +194,8 @@ class PdfRepository(
             annotations.mapValues { (_, list) ->
                 list.filterNot {
                     it.type == com.example.model.AnnotationType.AUDIO_NOTE ||
-                        it.type == com.example.model.AnnotationType.STICKY_NOTE
+                        it.type == com.example.model.AnnotationType.STICKY_NOTE ||
+                        it.type == com.example.model.AnnotationType.ATTACHMENT
                 }
             }
         }
@@ -204,7 +205,8 @@ class PdfRepository(
             annotations.mapValues { (_, list) ->
                 list.filter {
                     it.type == com.example.model.AnnotationType.AUDIO_NOTE ||
-                        it.type == com.example.model.AnnotationType.STICKY_NOTE
+                        it.type == com.example.model.AnnotationType.STICKY_NOTE ||
+                        it.type == com.example.model.AnnotationType.ATTACHMENT
                 }
             }.filterValues { it.isNotEmpty() }
         }
