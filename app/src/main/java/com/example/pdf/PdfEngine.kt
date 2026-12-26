@@ -840,9 +840,9 @@ object PdfEngine {
                     canvas.drawOval(rect, strokePaint)
                 }
                 AnnotationType.REDACTION -> {
-                    // Permanent solid opaque black redaction box burned into PDF bitmap layer
-                    val paint = Paint().apply {
-                        color = Color.BLACK
+                    // Permanent redaction box burned into PDF bitmap layer with chosen color & opacity
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = colorInt
                         style = Paint.Style.FILL
                     }
                     canvas.drawRect(

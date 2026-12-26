@@ -681,6 +681,13 @@ fun WatermarkDialog(
                                 .clickable { selectedColor = color }
                         )
                     }
+                    ColorPickerCircleButton(
+                        currentColor = selectedColor,
+                        isCustomSelected = EditorSwatches.take(6).none { it.copy(alpha = 1f) == selectedColor.copy(alpha = 1f) },
+                        diameter = 28.dp,
+                        testTag = "watermark_color_picker_circle",
+                        onColorPicked = { selectedColor = it }
+                    )
                 }
                 OutlinedTextField(
                     value = headerText,

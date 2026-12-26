@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -305,6 +306,7 @@ private fun FolioAppRoot(incomingPdfUri: Uri?) {
                         if (doc == null) {
                             LaunchedEffect(Unit) { currentScreen = AppScreen.Home }
                         } else {
+                            key(doc.id) {
                             PdfEditorScreen(
                                 doc = doc,
                                 initialTool = screen.initialTool,
@@ -354,8 +356,11 @@ private fun FolioAppRoot(incomingPdfUri: Uri?) {
                                     PdfShareAndPrint.printPdf(context, File(doc.filePath), doc.title)
                                 },
                                 onSaveDrawnSignature = { l, s, c -> folioVm.saveDrawnSignature(l, s, c) },
-                                onSaveTypedSignature = { l, t, c -> folioVm.saveTypedSignature(l, t, c) }
+                                onSaveTypedSignature = { l, t, c -> folioVm.saveTypedSignature(l, t, c) },
+                                initialPage = prefs.lastReadPages[doc.id] ?: 0,
+                                onSaveLastReadPage = { pageIdx -> folioVm.setLastReadPage(doc.id, pageIdx) }
                             )
+                            }
                         }
                     }
 

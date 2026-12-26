@@ -19,6 +19,7 @@ import com.example.model.ThemeMode
 import com.example.model.VoiceBadgeColors
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
 
@@ -39,6 +40,7 @@ data class UserPreferences(
     val defaultTextFontPath: String = "",
     val defaultCommentFontPath: String = "",
     val toolbarOrder: List<String> = emptyList(),
+    val lastReadPages: Map<String, Int> = emptyMap(),
     val hasPin: Boolean = false,
     val pinHash: String = "",
     val pinSalt: String = ""
@@ -60,6 +62,7 @@ class PreferencesRepository(private val context: Context) {
         val TEXT_FONT_PATH = stringPreferencesKey("text_font_path")
         val COMMENT_FONT_PATH = stringPreferencesKey("comment_font_path")
         val TOOLBAR_ORDER = stringPreferencesKey("toolbar_order")
+        val LAST_READ_PAGES = stringPreferencesKey("last_read_pages")
         val PIN_HASH = stringPreferencesKey("pin_hash")
         val PIN_SALT = stringPreferencesKey("pin_salt")
     }
@@ -90,6 +93,7 @@ class PreferencesRepository(private val context: Context) {
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
                 .orEmpty(),
+            lastReadPages = decodeLastReadPages(prefs[Keys.LAST_READ_PAGES]),
             hasPin = hash.isNotBlank() && salt.isNotBlank(),
             pinHash = hash,
             pinSalt = salt
@@ -152,6 +156,33 @@ class PreferencesRepository(private val context: Context) {
         context.folioDataStore.edit {
             it[Keys.TOOLBAR_ORDER] = order.filter { key -> key.isNotBlank() }.joinToString(",")
         }
+    }
+
+    suspend fun setLastReadPage(docId: String, pageIndex: Int) {
+        if (docId.isBlank()) return
+        val safePage = pageIndex.coerceAtLeast(0)
+        context.folioDataStore.edit { prefs ->
+            val current = decodeLastReadPages(prefs[Keys.LAST_READ_PAGES]).toMutableMap()
+            if (current[docId] == safePage) return@edit
+            current[docId] = safePage
+            val obj = JSONObject()
+            current.forEach { (id, idx) -> obj.put(id, idx) }
+            prefs[Keys.LAST_READ_PAGES] = obj.toString()
+        }
+    }
+
+    private fun decodeLastReadPages(raw: String?): Map<String, Int> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            val result = mutableMapOf<String, Int>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                result[k] = obj.optInt(k, 0).coerceAtLeast(0)
+            }
+            result
+        }.getOrDefault(emptyMap())
     }
 
     suspend fun setPin(pin: String) {

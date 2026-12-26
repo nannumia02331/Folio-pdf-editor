@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.FormatUnderlined
 import androidx.compose.material.icons.filled.HideSource
@@ -165,10 +166,12 @@ import com.example.ui.components.AttachmentKindPickerRow
 import com.example.ui.components.AttachmentOverlayLayer
 import com.example.ui.components.AudioNoteOverlayLayer
 import com.example.ui.components.BadgeTransformBar
+import com.example.ui.components.ColorPickerCircleButton
 import com.example.ui.components.CommentOverlayLayer
 import com.example.ui.components.CommentViewerDialog
 import com.example.ui.components.CompactAddTextDialog
 import com.example.ui.components.FontManagerDialog
+import com.example.ui.components.GoToPageDialog
 import com.example.ui.components.HighlightStylePickerRow
 import com.example.ui.components.SignaturePadDialog
 import com.example.ui.components.VoicePlayerDialog
@@ -181,6 +184,7 @@ import com.example.ui.theme.CobaltTertiary
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EditorSwatches
 import com.example.ui.theme.SepiaPaper
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
@@ -228,12 +232,17 @@ fun PdfEditorScreen(
     onPrint: () -> Unit,
     onSaveDrawnSignature: (String, List<List<NormalizedPoint>>, Long) -> Unit,
     onSaveTypedSignature: (String, String, Long) -> Unit,
+    initialPage: Int = 0,
+    onSaveLastReadPage: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val pdfFile = remember(doc.filePath) { File(doc.filePath) }
     val haptic = LocalHapticFeedback.current
-    val listState = rememberLazyListState()
+    val initialSafePage = remember(doc.id) {
+        initialPage.coerceIn(0, (doc.pageCount - 1).coerceAtLeast(0))
+    }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialSafePage)
     val pageBitmaps = remember(doc.filePath, doc.fileSizeBytes) { mutableStateMapOf<Int, Bitmap>() }
     val pageSizesPx = remember(doc.id) { mutableStateMapOf<Int, IntSize>() }
     var defaultPageAspect by remember(doc.id) { mutableFloatStateOf(0.707f) }
@@ -245,26 +254,58 @@ fun PdfEditorScreen(
         }
     }
 
+    // Persist last read page per PDF smoothly as the user scrolls
+    LaunchedEffect(doc.id, currentPage) {
+        delay(250L)
+        onSaveLastReadPage(currentPage)
+    }
+
     var readingTheme by remember { mutableStateOf(defaultReadingTheme) }
     var activeTool by remember(initialTool) { mutableStateOf(initialTool) }
 
-    // Annotation State + Undo / Redo Stacks
-    var annotationsMap by remember(doc.id, doc.annotationsJson) {
+    // Annotation State + 200-step Deep-Copy Undo / Redo Stacks (immune to stale Room emissions!)
+    var annotationsMap by remember(doc.id) {
         mutableStateOf(AnnotationSerializer.decodeAnnotationsMap(doc.annotationsJson))
+    }
+    var lastFileSizeSynced by remember(doc.id) { mutableStateOf(doc.fileSizeBytes) }
+    LaunchedEffect(doc.id, doc.fileSizeBytes) {
+        // Only resync from Room after an in-place flatten save changes the PDF file size
+        if (doc.fileSizeBytes != lastFileSizeSynced) {
+            lastFileSizeSynced = doc.fileSizeBytes
+            annotationsMap = AnnotationSerializer.decodeAnnotationsMap(doc.annotationsJson)
+        }
     }
     var bookmarks by remember(doc.id, doc.bookmarksJson) {
         mutableStateOf(AnnotationSerializer.decodeBookmarks(doc.bookmarksJson))
     }
-    val undoStack = remember { mutableStateListOf<Map<Int, List<PdfAnnotation>>>() }
-    val redoStack = remember { mutableStateListOf<Map<Int, List<PdfAnnotation>>>() }
-    var hasUnsavedFlattens by remember(doc.id, doc.annotationsJson) {
+    val undoStack = remember(doc.id) { mutableStateListOf<Map<Int, List<PdfAnnotation>>>() }
+    val redoStack = remember(doc.id) { mutableStateListOf<Map<Int, List<PdfAnnotation>>>() }
+    val maxUndoSteps = 200
+    fun snapshotMap(source: Map<Int, List<PdfAnnotation>>): Map<Int, List<PdfAnnotation>> =
+        source.mapValues { (_, list) -> list.toList() }
+    fun pushUndoSnapshot() {
+        undoStack.add(snapshotMap(annotationsMap))
+        while (undoStack.size > maxUndoSteps) undoStack.removeAt(0)
+        redoStack.clear()
+    }
+    var hasUnsavedFlattens by remember(doc.id) {
         mutableStateOf(annotationsMap.values.any { it.isNotEmpty() })
+    }
+    // Debounced Room draft save so rapid strokes/drags/undos never race with database writes
+    var draftSaveSeq by remember(doc.id) { mutableStateOf(0) }
+    LaunchedEffect(doc.id, draftSaveSeq) {
+        if (draftSaveSeq > 0) {
+            delay(180L)
+            onSaveDraftAnnotations(snapshotMap(annotationsMap))
+        }
     }
 
     // Active Tool Styling
     var selectedColor by remember { mutableStateOf(EditorSwatches[1]) } // Terracotta default
     var selectedOpacity by remember { mutableFloatStateOf(1f) }
     var highlightOpacity by remember { mutableFloatStateOf(0.36f) }
+    var redactColor by remember { mutableStateOf(Color.Black) }
+    var redactOpacity by remember { mutableFloatStateOf(1f) }
     var selectedHighlightStyle by remember { mutableStateOf(HighlightStyle.FREEHAND) }
     var selectedAttachmentKind by remember { mutableStateOf(AttachmentKind.IMAGE) }
     var strokeRatio by remember { mutableFloatStateOf(0.005f) }
@@ -332,6 +373,7 @@ fun PdfEditorScreen(
 
     // Dialogs (page-indexed so continuous scroll always edits the exact tapped page)
     var showMenu by remember { mutableStateOf(false) }
+    var showGoToPageDialog by remember { mutableStateOf(false) }
     var showSaveDialog by remember { mutableStateOf(false) }
     var showFontManager by remember { mutableStateOf(false) }
     var showTextDialogAt by remember { mutableStateOf<Pair<Int, NormalizedPoint>?>(null) }
@@ -345,35 +387,32 @@ fun PdfEditorScreen(
     val textMeasurer = rememberTextMeasurer()
 
     fun commitAnnotation(pageIdx: Int, newAnn: PdfAnnotation) {
-        undoStack.add(annotationsMap)
-        redoStack.clear()
+        pushUndoSnapshot()
         val updatedList = annotationsMap[pageIdx].orEmpty() + newAnn
         val updatedMap = annotationsMap.toMutableMap().apply { put(pageIdx, updatedList) }
         annotationsMap = updatedMap
         hasUnsavedFlattens = true
-        onSaveDraftAnnotations(updatedMap)
+        draftSaveSeq++
     }
 
     fun deleteAnnotation(pageIdx: Int, annId: String) {
-        undoStack.add(annotationsMap)
-        redoStack.clear()
+        pushUndoSnapshot()
         val updatedList = annotationsMap[pageIdx].orEmpty().filterNot { it.id == annId }
         val updatedMap = annotationsMap.toMutableMap().apply {
             if (updatedList.isEmpty()) remove(pageIdx) else put(pageIdx, updatedList)
         }
         annotationsMap = updatedMap
         hasUnsavedFlattens = updatedMap.values.any { it.isNotEmpty() }
-        onSaveDraftAnnotations(updatedMap)
+        draftSaveSeq++
     }
 
     fun updateAnnotation(pageIdx: Int, updated: PdfAnnotation) {
-        undoStack.add(annotationsMap)
-        redoStack.clear()
+        pushUndoSnapshot()
         val updatedList = annotationsMap[pageIdx].orEmpty().map { if (it.id == updated.id) updated else it }
         val updatedMap = annotationsMap.toMutableMap().apply { put(pageIdx, updatedList) }
         annotationsMap = updatedMap
         hasUnsavedFlattens = true
-        onSaveDraftAnnotations(updatedMap)
+        draftSaveSeq++
     }
 
     fun updateAnnotationSilent(pageIdx: Int, updated: PdfAnnotation) {
@@ -381,26 +420,28 @@ fun PdfEditorScreen(
         val updatedMap = annotationsMap.toMutableMap().apply { put(pageIdx, updatedList) }
         annotationsMap = updatedMap
         hasUnsavedFlattens = true
-        onSaveDraftAnnotations(updatedMap)
+        draftSaveSeq++
     }
 
     fun performUndo() {
         if (undoStack.isNotEmpty()) {
-            redoStack.add(annotationsMap)
-            annotationsMap = undoStack.removeAt(undoStack.lastIndex)
+            redoStack.add(snapshotMap(annotationsMap))
+            while (redoStack.size > maxUndoSteps) redoStack.removeAt(0)
+            annotationsMap = snapshotMap(undoStack.removeAt(undoStack.lastIndex))
             hasUnsavedFlattens = annotationsMap.values.any { it.isNotEmpty() }
             clearTransformSelection()
-            onSaveDraftAnnotations(annotationsMap)
+            draftSaveSeq++
         }
     }
 
     fun performRedo() {
         if (redoStack.isNotEmpty()) {
-            undoStack.add(annotationsMap)
-            annotationsMap = redoStack.removeAt(redoStack.lastIndex)
+            undoStack.add(snapshotMap(annotationsMap))
+            while (undoStack.size > maxUndoSteps) undoStack.removeAt(0)
+            annotationsMap = snapshotMap(redoStack.removeAt(redoStack.lastIndex))
             hasUnsavedFlattens = annotationsMap.values.any { it.isNotEmpty() }
             clearTransformSelection()
-            onSaveDraftAnnotations(annotationsMap)
+            draftSaveSeq++
         }
     }
 
@@ -452,7 +493,13 @@ fun PdfEditorScreen(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
                 navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.testTag("editor_back_button")) {
+                    IconButton(
+                        onClick = {
+                            onSaveDraftAnnotations(snapshotMap(annotationsMap))
+                            onBack()
+                        },
+                        modifier = Modifier.testTag("editor_back_button")
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
@@ -531,6 +578,12 @@ fun PdfEditorScreen(
                                 text = { Text("AI Analyze Page") },
                                 leadingIcon = { Icon(Icons.Filled.AutoAwesome, null, tint = CobaltTertiary) },
                                 onClick = { showMenu = false; onOpenAi(currentPage) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Go to Page") },
+                                leadingIcon = { Icon(Icons.Filled.FindInPage, null) },
+                                modifier = Modifier.testTag("menu_go_to_page"),
+                                onClick = { showMenu = false; showGoToPageDialog = true }
                             )
                             HorizontalDivider()
                             ReadingTheme.entries.forEach { rt ->
@@ -814,7 +867,7 @@ fun PdfEditorScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Redaction Mode: Drag black boxes over sensitive info, then tap Save to burn permanently.",
+                        text = "Redaction Mode: Drag boxes over sensitive info, then tap Save to burn permanently.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFFFD8C8),
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
@@ -993,8 +1046,7 @@ fun PdfEditorScreen(
                                                         val hit = findMovableAnnotationNear(pageAnnotations, pt)
                                                         if (hit != null) {
                                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                            undoStack.add(annotationsMap)
-                                                            redoStack.clear()
+                                                            pushUndoSnapshot()
                                                             clearTransformSelection()
                                                             transformingAnnotationPage = pageIdx
                                                             transformingAnnotationId = hit.id
@@ -1270,9 +1322,9 @@ fun PdfEditorScreen(
                                                                     PdfAnnotation(
                                                                         id = UUID.randomUUID().toString(),
                                                                         type = t,
-                                                                        colorArgb = if (t == AnnotationType.REDACTION) 0xFF000000L else selectedColor.toArgbLong(),
+                                                                        colorArgb = if (t == AnnotationType.REDACTION) redactColor.toArgbLong() else selectedColor.toArgbLong(),
                                                                         strokeWidth = strokeRatio,
-                                                                        alpha = if (t == AnnotationType.REDACTION) 1f else selectedOpacity,
+                                                                        alpha = if (t == AnnotationType.REDACTION) redactOpacity else selectedOpacity,
                                                                         x1 = s.x, y1 = s.y, x2 = e.x, y2 = e.y,
                                                                         isFilled = (t == AnnotationType.RECTANGLE || t == AnnotationType.CIRCLE) && shapeFilled,
                                                                         fillOpacity = shapeFillOpacity,
@@ -1340,10 +1392,10 @@ fun PdfEditorScreen(
                                                     PdfAnnotation(
                                                         id = "live_shape",
                                                         type = t,
-                                                        colorArgb = if (t == AnnotationType.REDACTION) 0xFF000000L else selectedColor.toArgbLong(),
+                                                        colorArgb = if (t == AnnotationType.REDACTION) redactColor.toArgbLong() else selectedColor.toArgbLong(),
                                                         strokeWidth = if (isHl) max(strokeRatio * 4f, 0.024f) else strokeRatio,
                                                         alpha = when {
-                                                            t == AnnotationType.REDACTION -> 1f
+                                                            t == AnnotationType.REDACTION -> redactOpacity
                                                             isHl -> highlightOpacity
                                                             else -> selectedOpacity
                                                         },
@@ -1392,8 +1444,7 @@ fun PdfEditorScreen(
                                     pageSizePx = pageSizePx,
                                     transformingCommentId = if (transformingCommentPage == pageIdx) transformingCommentId else null,
                                     onStartTransform = { id ->
-                                        undoStack.add(annotationsMap)
-                                        redoStack.clear()
+                                        pushUndoSnapshot()
                                         clearTransformSelection()
                                         transformingCommentPage = pageIdx
                                         transformingCommentId = id
@@ -1417,8 +1468,7 @@ fun PdfEditorScreen(
                                     pageSizePx = pageSizePx,
                                     transformingNoteId = if (transformingVoicePage == pageIdx) transformingVoiceId else null,
                                     onStartTransform = { id ->
-                                        undoStack.add(annotationsMap)
-                                        redoStack.clear()
+                                        pushUndoSnapshot()
                                         clearTransformSelection()
                                         transformingVoicePage = pageIdx
                                         transformingVoiceId = id
@@ -1442,8 +1492,7 @@ fun PdfEditorScreen(
                                     pageSizePx = pageSizePx,
                                     transformingAttachmentId = if (transformingAttachmentPage == pageIdx) transformingAttachmentId else null,
                                     onStartTransform = { id ->
-                                        undoStack.add(annotationsMap)
-                                        redoStack.clear()
+                                        pushUndoSnapshot()
                                         clearTransformSelection()
                                         transformingAttachmentPage = pageIdx
                                         transformingAttachmentId = id
@@ -1580,10 +1629,15 @@ fun PdfEditorScreen(
                             .align(Alignment.BottomCenter)
                             .padding(horizontal = 10.dp, vertical = 10.dp)
                     ) {
-                        val activeOpacity = if (activeTool == EditorTool.HIGHLIGHT) highlightOpacity else selectedOpacity
+                        val activeOpacity = when (activeTool) {
+                            EditorTool.HIGHLIGHT -> highlightOpacity
+                            EditorTool.REDACT -> redactOpacity
+                            else -> selectedOpacity
+                        }
+                        val activeColorForStrip = if (activeTool == EditorTool.REDACT) redactColor else selectedColor
                         ToolOptionsStrip(
                             activeTool = activeTool,
-                            selectedColor = selectedColor,
+                            selectedColor = activeColorForStrip,
                             selectedOpacity = activeOpacity,
                             strokeRatio = strokeRatio,
                             shapeFilled = shapeFilled,
@@ -1595,10 +1649,16 @@ fun PdfEditorScreen(
                             selectedStamp = selectedStamp,
                             signatures = signatures,
                             selectedSignature = selectedSignature,
-                            onSelectColor = { selectedColor = it },
+                            onSelectColor = { c ->
+                                if (activeTool == EditorTool.REDACT) redactColor = c
+                                else selectedColor = c
+                            },
                             onOpacityChange = { alpha ->
-                                if (activeTool == EditorTool.HIGHLIGHT) highlightOpacity = alpha
-                                else selectedOpacity = alpha
+                                when (activeTool) {
+                                    EditorTool.HIGHLIGHT -> highlightOpacity = alpha
+                                    EditorTool.REDACT -> redactOpacity = alpha
+                                    else -> selectedOpacity = alpha
+                                }
                             },
                             onStrokeChange = { strokeRatio = it },
                             onToggleShapeFilled = { shapeFilled = !shapeFilled },
@@ -1843,6 +1903,22 @@ fun PdfEditorScreen(
             }
         )
     }
+
+    if (showGoToPageDialog) {
+        GoToPageDialog(
+            currentPageOneBased = currentPage + 1,
+            pageCount = doc.pageCount,
+            onDismiss = { showGoToPageDialog = false },
+            onGoToPage = { targetIdx ->
+                showGoToPageDialog = false
+                scope.launch {
+                    val clamped = targetIdx.coerceIn(0, (doc.pageCount - 1).coerceAtLeast(0))
+                    listState.scrollToItem(clamped)
+                    onSaveLastReadPage(clamped)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -1977,6 +2053,14 @@ private fun ToolOptionsStrip(
                                         .clickable { onSelectColor(swatch) }
                                 )
                             }
+                            ColorPickerCircleButton(
+                                currentColor = selectedColor,
+                                isCustomSelected = EditorSwatches.none { it.copy(alpha = 1f) == selectedColor.copy(alpha = 1f) },
+                                diameter = 28.dp,
+                                enforceMinTouchTarget = true,
+                                testTag = "shape_color_picker_circle",
+                                onColorPicked = onSelectColor
+                            )
                         }
                         // Live mini shape preview
                         Canvas(modifier = Modifier.size(34.dp)) {
@@ -2097,13 +2181,90 @@ private fun ToolOptionsStrip(
                     }
                 }
             }
-            EditorTool.REDACT, EditorTool.ERASER -> {
+            EditorTool.REDACT -> {
+                val redactPresets = remember {
+                    listOf(Color.Black, Color.White) + EditorSwatches.filter { it != Color.Black }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            redactPresets.forEach { swatch ->
+                                val isSel = swatch.copy(alpha = 1f) == selectedColor.copy(alpha = 1f)
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(swatch)
+                                        .border(
+                                            width = if (isSel) 2.5.dp else 1.dp,
+                                            color = if (isSel) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.outlineVariant,
+                                            shape = CircleShape
+                                        )
+                                        .clickable { onSelectColor(swatch) }
+                                )
+                            }
+                            ColorPickerCircleButton(
+                                currentColor = selectedColor,
+                                isCustomSelected = redactPresets.none { it.copy(alpha = 1f) == selectedColor.copy(alpha = 1f) },
+                                diameter = 28.dp,
+                                enforceMinTouchTarget = true,
+                                testTag = "redact_color_picker_circle",
+                                onColorPicked = onSelectColor
+                            )
+                        }
+                        // Live redaction swatch preview box
+                        Box(
+                            modifier = Modifier
+                                .size(width = 34.dp, height = 22.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))
+                                .background(selectedColor.copy(alpha = selectedOpacity))
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Opacity ${(selectedOpacity * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        SlimSlider(
+                            value = selectedOpacity,
+                            onValueChange = onOpacityChange,
+                            valueRange = 0.1f..1f,
+                            activeColor = selectedColor.copy(alpha = 1f).let {
+                                if (it == Color.White) MaterialTheme.colorScheme.primary else it
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("redact_opacity_slider")
+                        )
+                    }
+                }
+            }
+            EditorTool.ERASER -> {
                 Text(
-                    text = if (activeTool == EditorTool.REDACT) {
-                        "Drag rectangles to cover sensitive content"
-                    } else {
-                        "Tap any markup item to remove it"
-                    },
+                    text = "Tap any markup item to remove it",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
@@ -2160,6 +2321,14 @@ private fun ToolOptionsStrip(
                                         .clickable { onSelectColor(swatch) }
                                 )
                             }
+                            ColorPickerCircleButton(
+                                currentColor = selectedColor,
+                                isCustomSelected = EditorSwatches.none { it.copy(alpha = 1f) == selectedColor.copy(alpha = 1f) },
+                                diameter = 28.dp,
+                                enforceMinTouchTarget = true,
+                                testTag = "tool_color_picker_circle",
+                                onColorPicked = onSelectColor
+                            )
                         }
                         // Live stroke thickness + opacity preview
                         Canvas(modifier = Modifier.size(width = 36.dp, height = 28.dp)) {

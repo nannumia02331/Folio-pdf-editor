@@ -97,6 +97,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -406,6 +407,16 @@ fun CommentColorPickerRow(
                 }
             }
         }
+        ColorPickerCircleButton(
+            currentColor = Color(currentRgb.toInt()),
+            isCustomSelected = CommentBadgeColors.none { stripColorAlpha(it) == currentRgb },
+            diameter = 28.dp,
+            enforceMinTouchTarget = true,
+            testTag = "comment_settings_color_picker_circle",
+            onColorPicked = { picked ->
+                onSelectColor(withColorAlpha(picked.toArgb().toLong() and 0xFFFFFFFFL, currentAlpha))
+            }
+        )
     }
 }
 
@@ -1053,6 +1064,17 @@ fun AddCommentDialog(
                                         }
                                     }
                                 }
+                                ColorPickerCircleButton(
+                                    currentColor = Color(currentRgb.toInt()),
+                                    isCustomSelected = CommentBadgeColors.none { stripColorAlpha(it) == currentRgb },
+                                    diameter = 21.dp,
+                                    testTag = "comment_dialog_color_picker_circle",
+                                    onColorPicked = { picked ->
+                                        val updated = withColorAlpha(picked.toArgb().toLong() and 0xFFFFFFFFL, currentAlpha)
+                                        chosenColorArgb = updated
+                                        onSelectDefaultColor(updated)
+                                    }
+                                )
                             }
                         }
                     }

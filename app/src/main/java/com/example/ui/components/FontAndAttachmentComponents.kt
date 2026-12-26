@@ -79,6 +79,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -980,6 +981,15 @@ fun AddAttachmentDialog(
                                     }
                                 }
                             }
+                            ColorPickerCircleButton(
+                                currentColor = Color(currentRgb.toInt()),
+                                isCustomSelected = AttachmentBadgeColors.none { stripColorAlpha(it) == currentRgb },
+                                diameter = 22.dp,
+                                testTag = "attachment_color_picker_circle",
+                                onColorPicked = { picked ->
+                                    selectedColorArgb = withColorAlpha(picked.toArgb().toLong() and 0xFFFFFFFFL, selectedOpacity)
+                                }
+                            )
                         }
                         IconShapeStyleToggle(
                             showCircle = showCircle,

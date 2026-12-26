@@ -24,6 +24,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -71,9 +73,12 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.fonts.CustomFontManager
@@ -566,6 +571,25 @@ fun CompactAddTextDialog(
                                     }
                                 }
                             }
+                            ColorPickerCircleButton(
+                                currentColor = activeColor,
+                                isCustomSelected = EditorSwatches.none { it.copy(alpha = 1f) == activeColor.copy(alpha = 1f) },
+                                diameter = 22.dp,
+                                testTag = "text_color_picker_circle",
+                                onColorPicked = { picked ->
+                                    when (activeTab) {
+                                        TextDialogTab.TEXT -> chosenColor = picked
+                                        TextDialogTab.BORDER -> {
+                                            borderColor = picked
+                                            borderEnabled = true
+                                        }
+                                        TextDialogTab.FILL -> {
+                                            fillColor = picked
+                                            fillEnabled = true
+                                        }
+                                    }
+                                }
+                            )
                         }
 
                         Box(
@@ -1066,3 +1090,554 @@ fun AttachmentKindPickerRow(
         }
     }
 }
+
+private val RainbowSpectrum = listOf(
+    Color(0xFFFF1744),
+    Color(0xFFFF9100),
+    Color(0xFFFFEA00),
+    Color(0xFF00E676),
+    Color(0xFF00B0FF),
+    Color(0xFF651FFF),
+    Color(0xFFFF4081),
+    Color(0xFFFF1744)
+)
+
+/**
+ * Rainbow spectrum circle placed immediately after the last preset swatch.
+ * Opens [CompactColorPickerDialog] so users can pick any custom color.
+ */
+@Composable
+fun ColorPickerCircleButton(
+    currentColor: Color,
+    isCustomSelected: Boolean = false,
+    diameter: Dp = 26.dp,
+    enforceMinTouchTarget: Boolean = false,
+    testTag: String = "color_picker_circle",
+    onColorPicked: (Color) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showPicker by remember { mutableStateOf(false) }
+    val ringBorderColor = if (isCustomSelected) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        Color.White.copy(alpha = 0.85f)
+    }
+
+    Box(
+        modifier = modifier
+            .then(if (enforceMinTouchTarget) Modifier.minimumInteractiveComponentSize() else Modifier)
+            .size(diameter)
+            .clip(CircleShape)
+            .border(
+                width = if (isCustomSelected) 2.2.dp else 1.2.dp,
+                color = ringBorderColor,
+                shape = CircleShape
+            )
+            .clickable { showPicker = true }
+            .testTag(testTag)
+            .semantics { contentDescription = "Pick custom color" },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(diameter)) {
+            drawCircle(brush = Brush.sweepGradient(RainbowSpectrum))
+            val innerR = size.minDimension * if (isCustomSelected) 0.28f else 0.18f
+            drawCircle(
+                color = if (isCustomSelected) currentColor.copy(alpha = 1f) else Color.White,
+                radius = innerR
+            )
+            if (isCustomSelected) {
+                drawCircle(
+                    color = Color.White,
+                    radius = innerR,
+                    style = Stroke(width = 1.4.dp.toPx())
+                )
+            }
+        }
+    }
+
+    if (showPicker) {
+        CompactColorPickerDialog(
+            initialColor = currentColor.copy(alpha = 1f),
+            onDismiss = { showPicker = false },
+            onColorSelected = { picked ->
+                onColorPicked(picked)
+                showPicker = false
+            }
+        )
+    }
+}
+
+@Composable
+fun CompactColorPickerDialog(
+    initialColor: Color,
+    onDismiss: () -> Unit,
+    onColorSelected: (Color) -> Unit
+) {
+    val initHsv = remember(initialColor) {
+        FloatArray(3).also { android.graphics.Color.colorToHSV(initialColor.toArgb(), it) }
+    }
+    var hue by remember { mutableFloatStateOf(initHsv[0].coerceIn(0f, 360f)) }
+    var saturation by remember { mutableFloatStateOf(initHsv[1].coerceIn(0f, 1f)) }
+    var value by remember { mutableFloatStateOf(initHsv[2].coerceIn(0f, 1f)) }
+
+    val previewColor = remember(hue, saturation, value) {
+        Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, value)))
+    }
+    val hexText = remember(previewColor) {
+        String.format("#%06X", 0xFFFFFF and previewColor.toArgb())
+    }
+    val pureHueColor = remember(hue) {
+        Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f)))
+    }
+    val lightAccent = remember(previewColor) { lightenAccent(previewColor, 0.22f) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                width = 1.4.dp,
+                brush = Brush.linearGradient(listOf(previewColor.copy(alpha = 0.78f), lightAccent.copy(alpha = 0.55f)))
+            ),
+            tonalElevation = 6.dp,
+            shadowElevation = 14.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.5.dp)
+                        .background(Brush.horizontalGradient(RainbowSpectrum))
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    // Header: live preview dot + Hex + Title + bare ✘
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(previewColor)
+                                .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        )
+                        Text(
+                            text = "Custom Color",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                        ) {
+                            Text(
+                                text = hexText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        CloseCrossButton(
+                            onClick = onDismiss,
+                            tint = previewColor,
+                            contentDescription = "Close color picker",
+                            modifier = Modifier.testTag("close_color_picker_button")
+                        )
+                    }
+
+                    // Hue rainbow bar
+                    Column(
+                        modifier = Modifier.padding(end = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        HueSpectrumBar(
+                            hue = hue,
+                            onHueChange = { hue = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("color_picker_hue_bar")
+                        )
+                        // Saturation slider
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Sat",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(30.dp)
+                            )
+                            SlimSlider(
+                                value = saturation,
+                                onValueChange = { saturation = it },
+                                valueRange = 0f..1f,
+                                activeColor = pureHueColor,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("color_picker_sat_slider")
+                            )
+                            Text(
+                                text = "${(saturation * 100).roundToInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(32.dp)
+                            )
+                        }
+                        // Brightness slider
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Val",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(30.dp)
+                            )
+                            SlimSlider(
+                                value = value,
+                                onValueChange = { value = it },
+                                valueRange = 0f..1f,
+                                activeColor = previewColor,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("color_picker_val_slider")
+                            )
+                            Text(
+                                text = "${(value * 100).roundToInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(32.dp)
+                            )
+                        }
+                    }
+
+                    // Compact quick presets (black, white, grays, vivid accents)
+                    val quickTones = remember {
+                        listOf(
+                            Color(0xFF000000), Color(0xFF424242), Color(0xFF9E9E9E), Color(0xFFFFFFFF),
+                            Color(0xFFE53935), Color(0xFFFF6D00), Color(0xFFFFD600), Color(0xFF00C853),
+                            Color(0xFF00B8D4), Color(0xFF2962FF), Color(0xFFAA00FF), Color(0xFFFF4081)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 6.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        quickTones.forEach { qc ->
+                            val isSame = (qc.toArgb() and 0xFFFFFF) == (previewColor.toArgb() and 0xFFFFFF)
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(qc)
+                                    .border(
+                                        width = if (isSame) 2.dp else 0.9.dp,
+                                        color = if (isSame) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = CircleShape
+                                    )
+                                    .clickable {
+                                        val hsv = FloatArray(3)
+                                        android.graphics.Color.colorToHSV(qc.toArgb(), hsv)
+                                        hue = hsv[0]
+                                        saturation = hsv[1]
+                                        value = hsv[2]
+                                    }
+                            )
+                        }
+                    }
+
+                    // Footer
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 6.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onDismiss)
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                "Cancel",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(previewColor)
+                                .border(
+                                    0.8.dp,
+                                    if (previewColor == Color.White) MaterialTheme.colorScheme.outlineVariant else Color.Transparent,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable { onColorSelected(previewColor) }
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .testTag("color_picker_apply_button")
+                        ) {
+                            val lum = 0.299f * previewColor.red + 0.587f * previewColor.green + 0.114f * previewColor.blue
+                            Text(
+                                "Use Color",
+                                color = if (lum > 0.6f) Color.Black else Color.White,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HueSpectrumBar(
+    hue: Float,
+    onHueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    val latestOnHue by rememberUpdatedState(onHueChange)
+    val fraction = (hue / 360f).coerceIn(0f, 1f)
+
+    fun dispatchX(x: Float) {
+        val f = (x / widthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        latestOnHue(f * 360f)
+    }
+
+    Box(
+        modifier = modifier
+            .height(22.dp)
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(Unit) { detectTapGestures { dispatchX(it.x) } }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dispatchX(it.x) },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        dispatchX(change.position.x)
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp)
+        ) {
+            val th = 10.dp.toPx()
+            val r = 8.dp.toPx()
+            val padX = r + 1.dp.toPx()
+            val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+            val cy = size.height / 2f
+            val tx = padX + fraction * usableW
+
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    colors = RainbowSpectrum,
+                    startX = padX,
+                    endX = padX + usableW
+                ),
+                topLeft = Offset(padX, cy - th / 2f),
+                size = Size(usableW, th),
+                cornerRadius = CornerRadius(th / 2f, th / 2f)
+            )
+            val thumbColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f)))
+            drawCircle(color = thumbColor, radius = r, center = Offset(tx, cy))
+            drawCircle(
+                color = Color.White,
+                radius = r,
+                center = Offset(tx, cy),
+                style = Stroke(width = 2.4.dp.toPx())
+            )
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.25f),
+                radius = r + 1.2.dp.toPx(),
+                center = Offset(tx, cy),
+                style = Stroke(width = 0.8.dp.toPx())
+            )
+        }
+    }
+}
+
+@Composable
+fun GoToPageDialog(
+    currentPageOneBased: Int,
+    pageCount: Int,
+    onDismiss: () -> Unit,
+    onGoToPage: (pageIndexZeroBased: Int) -> Unit
+) {
+    val safeCount = pageCount.coerceAtLeast(1)
+    var input by remember { mutableStateOf(currentPageOneBased.coerceIn(1, safeCount).toString()) }
+    var isError by remember { mutableStateOf(false) }
+    val accent = MaterialTheme.colorScheme.primary
+    val accentLight = remember(accent) { lightenAccent(accent, 0.22f) }
+
+    fun submit() {
+        val parsed = input.trim().toIntOrNull()
+        if (parsed == null || parsed !in 1..safeCount) {
+            isError = true
+        } else {
+            onGoToPage(parsed - 1)
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 36.dp),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                width = 1.4.dp,
+                brush = Brush.linearGradient(listOf(accent.copy(alpha = 0.72f), accentLight.copy(alpha = 0.45f)))
+            ),
+            tonalElevation = 6.dp,
+            shadowElevation = 14.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.5.dp)
+                        .background(Brush.horizontalGradient(listOf(accent, accentLight)))
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Go to Page",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "(1–$safeCount)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.weight(1f))
+                        CloseCrossButton(
+                            onClick = onDismiss,
+                            tint = accent,
+                            contentDescription = "Close go to page dialog",
+                            modifier = Modifier.testTag("close_go_to_page_button")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                .border(
+                                    width = if (isError) 1.5.dp else 1.dp,
+                                    color = if (isError) MaterialTheme.colorScheme.error else accent.copy(alpha = 0.55f),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (input.isEmpty()) {
+                                Text(
+                                    text = "Enter 1–$safeCount",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            BasicTextField(
+                                value = input,
+                                onValueChange = { raw ->
+                                    input = raw.filter { it.isDigit() }.take(5)
+                                    isError = false
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Number,
+                                    imeAction = ImeAction.Go
+                                ),
+                                keyboardActions = KeyboardActions(onGo = { submit() }),
+                                cursorBrush = SolidColor(accent),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("go_to_page_input")
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(accent)
+                                .clickable { submit() }
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .testTag("go_to_page_submit_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Go",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+                    if (isError) {
+                        Text(
+                            text = "Enter a number between 1 and $safeCount",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

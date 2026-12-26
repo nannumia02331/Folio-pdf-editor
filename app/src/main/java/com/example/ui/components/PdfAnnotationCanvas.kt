@@ -379,7 +379,7 @@ fun DrawScope.drawAnnotationPreview(
         }
         AnnotationType.REDACTION -> {
             drawRect(
-                color = Color.Black,
+                color = baseColor,
                 topLeft = Offset(min(ann.x1, ann.x2) * w, min(ann.y1, ann.y2) * h),
                 size = Size(abs(ann.x2 - ann.x1) * w, abs(ann.y2 - ann.y1) * h)
             )

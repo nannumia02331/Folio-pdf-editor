@@ -419,6 +419,10 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepo.setToolbarOrder(order) }
     }
 
+    fun setLastReadPage(docId: String, pageIndex: Int) {
+        viewModelScope.launch { prefsRepo.setLastReadPage(docId, pageIndex) }
+    }
+
     fun setPin(pin: String) {
         viewModelScope.launch {
             prefsRepo.setPin(pin)
