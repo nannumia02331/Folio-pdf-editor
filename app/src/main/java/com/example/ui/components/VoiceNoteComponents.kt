@@ -14,11 +14,13 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -81,20 +84,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
@@ -126,7 +136,13 @@ enum class VoicePlaybackState { IDLE, PLAYING, PAUSED }
 class InlineVoicePlayerController {
     var activeNoteId by mutableStateOf<String?>(null)
         private set
+    var activeColorArgb by mutableLongStateOf(0xFFE05219L)
+        private set
     var playbackState by mutableStateOf(VoicePlaybackState.IDLE)
+        private set
+    var positionMs by mutableLongStateOf(0L)
+        private set
+    var durationMs by mutableLongStateOf(0L)
         private set
 
     private var mediaPlayer: MediaPlayer? = null
@@ -144,6 +160,7 @@ class InlineVoicePlayerController {
                     VoicePlaybackState.PLAYING -> {
                         runCatching {
                             pausedPosMs = mp.currentPosition
+                            positionMs = pausedPosMs.toLong().coerceIn(0L, durationMs.coerceAtLeast(1L))
                             mp.pause()
                             playbackState = VoicePlaybackState.PAUSED
                         }.onFailure {
@@ -167,18 +184,31 @@ class InlineVoicePlayerController {
         startFresh(note)
     }
 
-    fun restartFromStart(note: PdfAnnotation) {
-        val mp = mediaPlayer
-        if (activeNoteId == note.id && mp != null && activePath == note.audioPath) {
-            val restarted = runCatching {
-                pausedPosMs = 0
-                mp.seekTo(0)
-                mp.start()
-                playbackState = VoicePlaybackState.PLAYING
-            }.isSuccess
-            if (restarted) return
+    fun refreshProgress() {
+        val mp = mediaPlayer ?: return
+        if (playbackState != VoicePlaybackState.PLAYING) return
+        runCatching {
+            val total = durationMs.coerceAtLeast(1L)
+            positionMs = mp.currentPosition.toLong().coerceIn(0L, total)
         }
-        startFresh(note)
+    }
+
+    fun seekToFraction(fraction: Float) {
+        val total = durationMs
+        if (total <= 0L) return
+        val targetMs = (fraction.coerceIn(0f, 1f) * total.toFloat()).roundToInt().toLong().coerceIn(0L, total)
+        seekTo(targetMs)
+    }
+
+    fun seekTo(targetMs: Long) {
+        val mp = mediaPlayer ?: return
+        val total = durationMs.coerceAtLeast(1L)
+        val clamped = targetMs.coerceIn(0L, total)
+        pausedPosMs = clamped.toInt()
+        positionMs = clamped
+        runCatching {
+            mp.seekTo(clamped.toInt())
+        }
     }
 
     private fun startFresh(note: PdfAnnotation) {
@@ -193,6 +223,7 @@ class InlineVoicePlayerController {
                 setOnCompletionListener {
                     if (activeNoteId == noteId) {
                         pausedPosMs = 0
+                        positionMs = 0L
                         playbackState = VoicePlaybackState.IDLE
                     }
                 }
@@ -210,7 +241,11 @@ class InlineVoicePlayerController {
         mediaPlayer = created
         activePath = path
         activeNoteId = noteId
+        activeColorArgb = note.colorArgb
         pausedPosMs = 0
+        positionMs = 0L
+        durationMs = runCatching { created.duration.toLong() }.getOrDefault(0L)
+            .coerceAtLeast(note.audioDurationMs.coerceAtLeast(1L))
         playbackState = VoicePlaybackState.PLAYING
     }
 
@@ -220,6 +255,8 @@ class InlineVoicePlayerController {
         activePath = ""
         activeNoteId = null
         pausedPosMs = 0
+        positionMs = 0L
+        durationMs = 0L
         playbackState = VoicePlaybackState.IDLE
         if (mp != null) {
             runCatching { if (mp.isPlaying) mp.stop() }
@@ -235,6 +272,12 @@ class InlineVoicePlayerController {
 @Composable
 fun rememberInlineVoicePlayerController(): InlineVoicePlayerController {
     val controller = remember { InlineVoicePlayerController() }
+    LaunchedEffect(controller.playbackState, controller.activeNoteId) {
+        while (controller.playbackState == VoicePlaybackState.PLAYING && controller.activeNoteId != null) {
+            controller.refreshProgress()
+            delay(100L)
+        }
+    }
     DisposableEffect(controller) {
         onDispose { controller.release() }
     }
@@ -258,43 +301,30 @@ fun ColorfulVoiceBadge(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "voice_badge_scale"
     )
-    val isPlaying = playbackState == VoicePlaybackState.PLAYING
     val badgeIcon = when (playbackState) {
         VoicePlaybackState.PLAYING -> Icons.Filled.Pause
         VoicePlaybackState.PAUSED -> Icons.Filled.PlayArrow
         VoicePlaybackState.IDLE -> Icons.Filled.Mic
     }
-    val pulseScale = if (isPlaying) {
-        val inf = rememberInfiniteTransition(label = "voice_play_pulse")
-        inf.animateFloat(
-            initialValue = 1.0f,
-            targetValue = 1.16f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 650),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "voice_play_pulse_scale"
-        ).value
-    } else 1f
 
     if (showCircle) {
         Box(
             modifier = modifier
-                .scale(scale * pulseScale)
+                .scale(scale)
                 .size(diameterDp)
                 .then(
-                    if (isTransforming || isPlaying) {
+                    if (isTransforming) {
                         Modifier
                             .border(
-                                width = if (isPlaying) 2.6.dp else 2.5.dp,
-                                color = if (isPlaying) Color.White.copy(alpha = 0.92f) else color.copy(alpha = 0.9f),
+                                width = 2.5.dp,
+                                color = color.copy(alpha = 0.9f),
                                 shape = CircleShape
                             )
-                            .padding(if (isTransforming) 3.dp else 2.dp)
+                            .padding(3.dp)
                     } else Modifier
                 )
                 .shadow(
-                    elevation = if (isTransforming || isPlaying) 8.dp else if (color.alpha > 0.7f) 5.dp else 1.dp,
+                    elevation = if (isTransforming) 8.dp else if (color.alpha > 0.7f) 5.dp else 1.dp,
                     shape = CircleShape
                 )
                 .clip(CircleShape)
@@ -321,7 +351,7 @@ fun ColorfulVoiceBadge(
         // Pure colorful mic/play/pause icon without circle background
         Box(
             modifier = modifier
-                .scale(scale * pulseScale)
+                .scale(scale)
                 .size(diameterDp)
                 .then(
                     if (isTransforming) {
@@ -329,12 +359,6 @@ fun ColorfulVoiceBadge(
                             width = 2.dp,
                             color = color.copy(alpha = 0.85f),
                             shape = RoundedCornerShape(8.dp)
-                        )
-                    } else if (isPlaying) {
-                        Modifier.border(
-                            width = 2.dp,
-                            color = color.copy(alpha = 0.7f),
-                            shape = CircleShape
                         )
                     } else Modifier
                 ),
@@ -363,6 +387,157 @@ fun ColorfulVoiceBadge(
 }
 
 @Composable
+fun VerticalAudioDurationBar(
+    voicePlayer: InlineVoicePlayerController,
+    modifier: Modifier = Modifier
+) {
+    val active = voicePlayer.activeNoteId != null &&
+        voicePlayer.playbackState != VoicePlaybackState.IDLE &&
+        voicePlayer.durationMs > 0L
+    if (!active) return
+
+    val accent = Color(voicePlayer.activeColorArgb.toInt()).copy(alpha = 1f)
+    val totalMs = voicePlayer.durationMs.coerceAtLeast(1L)
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    var trackHeightPx by remember { mutableFloatStateOf(1f) }
+    val density = LocalDensity.current
+    val vPadPx = with(density) { 10.dp.toPx() }
+
+    val progressFraction = if (isDragging) {
+        dragFraction
+    } else {
+        (voicePlayer.positionMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+    }
+    val displayPosMs = (progressFraction * totalMs.toFloat()).roundToInt().toLong().coerceIn(0L, totalMs)
+
+    fun yToFraction(y: Float): Float {
+        val usable = (trackHeightPx - vPadPx * 2f).coerceAtLeast(1f)
+        return ((y - vPadPx) / usable).coerceIn(0f, 1f)
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxHeight()
+            .semantics {
+                contentDescription = "Audio playback progress ${formatDurationMs(displayPosMs)} of ${formatDurationMs(totalMs)}"
+            },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Compact floating timestamp pill beside the track while scrubbing
+        if (isDragging) {
+            val usableDp = with(density) { (trackHeightPx - vPadPx * 2f).coerceAtLeast(1f).toDp() }
+            val thumbOffsetDp = with(density) { (vPadPx + progressFraction * (trackHeightPx - vPadPx * 2f).coerceAtLeast(1f) - trackHeightPx / 2f).toDp() }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = accent,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .offset(y = thumbOffsetDp.coerceIn(-(usableDp / 2f), usableDp / 2f))
+                    .padding(end = 2.dp)
+            ) {
+                Text(
+                    text = "${formatDurationMs(displayPosMs)} / ${formatDurationMs(totalMs)}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = Color.White,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
+
+        // Right-edge vertical scrubber line with 48.dp touch target width
+        Box(
+            modifier = Modifier
+                .width(48.dp)
+                .fillMaxHeight()
+                .onSizeChanged { trackHeightPx = it.height.toFloat().coerceAtLeast(1f) }
+                .pointerInput(voicePlayer.activeNoteId, totalMs) {
+                    detectTapGestures { offset ->
+                        val frac = yToFraction(offset.y)
+                        dragFraction = frac
+                        voicePlayer.seekToFraction(frac)
+                    }
+                }
+                .pointerInput(voicePlayer.activeNoteId, totalMs) {
+                    detectVerticalDragGestures(
+                        onDragStart = { offset ->
+                            isDragging = true
+                            val frac = yToFraction(offset.y)
+                            dragFraction = frac
+                            voicePlayer.seekToFraction(frac)
+                        },
+                        onVerticalDrag = { change, _ ->
+                            change.consume()
+                            val frac = yToFraction(change.position.y)
+                            dragFraction = frac
+                            voicePlayer.seekToFraction(frac)
+                        },
+                        onDragEnd = { isDragging = false },
+                        onDragCancel = { isDragging = false }
+                    )
+                }
+                .testTag("vertical_audio_duration_bar"),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(24.dp)
+                    .padding(end = 4.dp)
+            ) {
+                val trackW = if (isDragging) 6.dp.toPx() else 4.5.dp.toPx()
+                val topY = vPadPx
+                val bottomY = (size.height - vPadPx).coerceAtLeast(topY + 1f)
+                val usableH = bottomY - topY
+                val centerX = size.width - trackW / 2f - 4.dp.toPx()
+                val fillBottomY = topY + usableH * progressFraction
+                val cr = CornerRadius(trackW / 2f, trackW / 2f)
+
+                // Outer subtle border track for crisp contrast on light and dark PDFs
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.7f),
+                    topLeft = Offset(centerX - trackW / 2f - 1.dp.toPx(), topY - 1.dp.toPx()),
+                    size = Size(trackW + 2.dp.toPx(), usableH + 2.dp.toPx()),
+                    cornerRadius = CornerRadius(trackW, trackW)
+                )
+                // Background track
+                drawRoundRect(
+                    color = Color(0x6622262E),
+                    topLeft = Offset(centerX - trackW / 2f, topY),
+                    size = Size(trackW, usableH),
+                    cornerRadius = cr
+                )
+                // Elapsed duration fill
+                if (fillBottomY > topY) {
+                    drawRoundRect(
+                        color = accent,
+                        topLeft = Offset(centerX - trackW / 2f, topY),
+                        size = Size(trackW, (fillBottomY - topY).coerceAtLeast(trackW)),
+                        cornerRadius = cr
+                    )
+                }
+                // Draggable thumb dot
+                val thumbRadius = if (isDragging) 9.dp.toPx() else 6.5.dp.toPx()
+                drawCircle(
+                    color = Color.White,
+                    radius = thumbRadius + 1.5.dp.toPx(),
+                    center = Offset(centerX, fillBottomY)
+                )
+                drawCircle(
+                    color = accent,
+                    radius = thumbRadius,
+                    center = Offset(centerX, fillBottomY)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun AudioNoteOverlayLayer(
     audioNotes: List<PdfAnnotation>,
     pageSizePx: IntSize,
@@ -386,7 +561,6 @@ fun AudioNoteOverlayLayer(
             var localSize by remember(note.id, note.audioSizeRatio) {
                 mutableFloatStateOf(note.audioSizeRatio.coerceIn(0.028f, 0.28f))
             }
-            var lastTapMs by remember(note.id) { mutableLongStateOf(0L) }
             val currentIsTransforming by androidx.compose.runtime.rememberUpdatedState(isTransforming)
             val currentOnStartTransform by androidx.compose.runtime.rememberUpdatedState(onStartTransform)
             val currentNote by androidx.compose.runtime.rememberUpdatedState(note)
@@ -435,16 +609,7 @@ fun AudioNoteOverlayLayer(
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     currentOnStartTransform(note.id)
                                 } else if (voicePlayer != null) {
-                                    val now = System.currentTimeMillis()
-                                    val delta = now - lastTapMs
-                                    lastTapMs = now
-                                    if (delta in 1L..380L) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        lastTapMs = 0L
-                                        voicePlayer.restartFromStart(currentNote)
-                                    } else {
-                                        voicePlayer.togglePlayPause(currentNote)
-                                    }
+                                    voicePlayer.togglePlayPause(currentNote)
                                 } else {
                                     onOpenPlayer?.invoke(currentNote)
                                 }

@@ -194,6 +194,7 @@ import com.example.ui.components.GoToPageDialog
 import com.example.ui.components.HighlightStylePickerRow
 import com.example.ui.components.ShapeResizeHandle
 import com.example.ui.components.SignaturePadDialog
+import com.example.ui.components.VerticalAudioDurationBar
 import com.example.ui.components.drawAnnotationPreview
 import com.example.ui.components.findAnnotationNear
 import com.example.ui.components.findMovableAnnotationNear
@@ -1969,6 +1970,14 @@ fun PdfEditorScreen(
                             onNewSignature = { showSigPad = true }
                         )
                     }
+
+                    // Right-edge vertical audio duration scrubber (shown while voice note is playing or paused)
+                    VerticalAudioDurationBar(
+                        voicePlayer = voicePlayer,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(top = 64.dp, bottom = if (showToolOptionsOverlay) 112.dp else 44.dp)
+                    )
                 }
             }
         }
