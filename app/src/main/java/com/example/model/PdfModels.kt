@@ -117,6 +117,20 @@ enum class AppLanguage(val code: String, val label: String) {
     BENGALI("bn", "বাংলা")
 }
 
+enum class AudioBarPosition(val labelEn: String, val labelBn: String) {
+    LEFT("Left", "বামপাশে"),
+    RIGHT("Right", "ডানপাশে"),
+    TOP("Top", "উপরে"),
+    BOTTOM("Bottom", "নিচে"),
+    CENTER("Center", "মাঝখানে"),
+    OFF("Off", "বন্ধ");
+
+    companion object {
+        fun fromName(name: String?): AudioBarPosition =
+            entries.firstOrNull { it.name == name } ?: RIGHT
+    }
+}
+
 data class NormalizedPoint(
     val x: Float,
     val y: Float

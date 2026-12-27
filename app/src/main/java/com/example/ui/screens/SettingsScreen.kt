@@ -16,6 +16,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -75,6 +77,7 @@ import com.example.R
 import com.example.data.local.SavedSignatureEntity
 import com.example.data.local.UserPreferences
 import com.example.model.AppLanguage
+import com.example.model.AudioBarPosition
 import com.example.model.CommentIconStyle
 import com.example.model.CompressionPreset
 import com.example.model.CustomStampItem
@@ -110,6 +113,7 @@ import java.io.File
 import java.util.UUID
 import kotlin.math.max
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     preferences: UserPreferences,
@@ -126,6 +130,7 @@ fun SettingsScreen(
     onSetVoiceColor: (Long) -> Unit = {},
     onSetVoiceSize: (Float) -> Unit = {},
     onSetVoiceShowCircle: (Boolean) -> Unit = {},
+    onSetAudioBarPosition: (AudioBarPosition) -> Unit = {},
     onSaveDrawnSignature: (String, List<List<NormalizedPoint>>, Long) -> Unit,
     onSaveTypedSignature: (String, String, Long) -> Unit,
     onDeleteSignature: (String) -> Unit,
@@ -321,6 +326,43 @@ fun SettingsScreen(
                                 onDelete = if (!style.isBuiltIn || noteBoxStyles.size > 1) {
                                     { onDeleteNoteBoxStyle(style.id) }
                                 } else null
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Audio Duration Bar Position Section (directly below Note Box, collapsed by default)
+            item {
+                CollapsibleSettingsCard(
+                    title = localized(lang, "Audio Duration Bar", "অডিও ডিউরেশন লাইন"),
+                    subtitle = if (lang == AppLanguage.BENGALI) preferences.audioBarPosition.labelBn
+                    else preferences.audioBarPosition.labelEn,
+                    testTag = "settings_section_audio_bar_position"
+                ) {
+                    Text(
+                        text = localized(
+                            lang,
+                            "Choose where the audio progress line appears while playing or paused, or turn it off.",
+                            "অডিও চলাকালীন বা পজ অবস্থায় ডিউরেশন লাইনটি কোথায় দেখাবে তা বেছে নিন অথবা বন্ধ রাখুন।"
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        AudioBarPosition.entries.forEach { pos ->
+                            FilterChip(
+                                selected = preferences.audioBarPosition == pos,
+                                onClick = { onSetAudioBarPosition(pos) },
+                                label = {
+                                    Text(if (lang == AppLanguage.BENGALI) pos.labelBn else pos.labelEn)
+                                },
+                                modifier = Modifier.testTag("audio_bar_pos_${pos.name.lowercase()}")
                             )
                         }
                     }

@@ -156,6 +156,7 @@ import com.example.fonts.CustomFontManager
 import com.example.model.AnnotationType
 import com.example.model.ArrowStyle
 import com.example.model.AttachmentKind
+import com.example.model.AudioBarPosition
 import com.example.model.CommentIconStyle
 import com.example.model.CustomStampItem
 import com.example.model.DefaultCustomStamps
@@ -193,8 +194,8 @@ import com.example.ui.components.FontManagerDialog
 import com.example.ui.components.GoToPageDialog
 import com.example.ui.components.HighlightStylePickerRow
 import com.example.ui.components.ShapeResizeHandle
+import com.example.ui.components.AudioDurationBar
 import com.example.ui.components.SignaturePadDialog
-import com.example.ui.components.VerticalAudioDurationBar
 import com.example.ui.components.drawAnnotationPreview
 import com.example.ui.components.findAnnotationNear
 import com.example.ui.components.findMovableAnnotationNear
@@ -232,6 +233,7 @@ fun PdfEditorScreen(
     defaultVoiceColorArgb: Long = VoiceBadgeColors.first(),
     defaultVoiceSizeRatio: Float = 0.09f,
     defaultVoiceShowCircle: Boolean = true,
+    audioBarPosition: AudioBarPosition = AudioBarPosition.RIGHT,
     defaultTextFontPath: String = "",
     defaultCommentFontPath: String = "",
     toolbarOrder: List<String> = emptyList(),
@@ -1971,12 +1973,29 @@ fun PdfEditorScreen(
                         )
                     }
 
-                    // Right-edge vertical audio duration scrubber (shown while voice note is playing or paused)
-                    VerticalAudioDurationBar(
-                        voicePlayer = voicePlayer,
-                        modifier = Modifier
+                    // Audio duration scrubber at user-configured position (Left / Right / Top / Bottom / Center / Off)
+                    val audioBarModifier = when (audioBarPosition) {
+                        AudioBarPosition.LEFT -> Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(top = 64.dp, bottom = if (showToolOptionsOverlay) 112.dp else 44.dp)
+                        AudioBarPosition.RIGHT -> Modifier
                             .align(Alignment.CenterEnd)
                             .padding(top = 64.dp, bottom = if (showToolOptionsOverlay) 112.dp else 44.dp)
+                        AudioBarPosition.TOP -> Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(horizontal = 24.dp, vertical = 6.dp)
+                        AudioBarPosition.BOTTOM -> Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(start = 24.dp, end = 24.dp, bottom = if (showToolOptionsOverlay) 104.dp else 10.dp)
+                        AudioBarPosition.CENTER -> Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 28.dp)
+                        AudioBarPosition.OFF -> Modifier
+                    }
+                    AudioDurationBar(
+                        voicePlayer = voicePlayer,
+                        position = audioBarPosition,
+                        modifier = audioBarModifier
                     )
                 }
             }

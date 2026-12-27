@@ -18,6 +18,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -112,6 +113,7 @@ import com.example.audio.AudioAssetResult
 import com.example.audio.VoiceRecorderManager
 import com.example.audio.copyAudioFromUri
 import com.example.audio.formatDurationMs
+import com.example.model.AudioBarPosition
 import com.example.model.PdfAnnotation
 import com.example.model.VoiceBadgeColors
 import com.example.model.extractColorAlpha
@@ -391,6 +393,20 @@ fun VerticalAudioDurationBar(
     voicePlayer: InlineVoicePlayerController,
     modifier: Modifier = Modifier
 ) {
+    AudioDurationBar(
+        voicePlayer = voicePlayer,
+        position = AudioBarPosition.RIGHT,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun AudioDurationBar(
+    voicePlayer: InlineVoicePlayerController,
+    position: AudioBarPosition,
+    modifier: Modifier = Modifier
+) {
+    if (position == AudioBarPosition.OFF) return
     val active = voicePlayer.activeNoteId != null &&
         voicePlayer.playbackState != VoicePlaybackState.IDLE &&
         voicePlayer.durationMs > 0L
@@ -400,9 +416,8 @@ fun VerticalAudioDurationBar(
     val totalMs = voicePlayer.durationMs.coerceAtLeast(1L)
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
-    var trackHeightPx by remember { mutableFloatStateOf(1f) }
     val density = LocalDensity.current
-    val vPadPx = with(density) { 10.dp.toPx() }
+    val edgePadPx = with(density) { 10.dp.toPx() }
 
     val progressFraction = if (isDragging) {
         dragFraction
@@ -410,128 +425,288 @@ fun VerticalAudioDurationBar(
         (voicePlayer.positionMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
     }
     val displayPosMs = (progressFraction * totalMs.toFloat()).roundToInt().toLong().coerceIn(0L, totalMs)
+    val isVertical = position == AudioBarPosition.LEFT || position == AudioBarPosition.RIGHT
 
-    fun yToFraction(y: Float): Float {
-        val usable = (trackHeightPx - vPadPx * 2f).coerceAtLeast(1f)
-        return ((y - vPadPx) / usable).coerceIn(0f, 1f)
-    }
+    if (isVertical) {
+        val isLeft = position == AudioBarPosition.LEFT
+        var trackHeightPx by remember { mutableFloatStateOf(1f) }
 
-    Row(
-        modifier = modifier
-            .fillMaxHeight()
-            .semantics {
-                contentDescription = "Audio playback progress ${formatDurationMs(displayPosMs)} of ${formatDurationMs(totalMs)}"
-            },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Compact floating timestamp pill beside the track while scrubbing
-        if (isDragging) {
-            val usableDp = with(density) { (trackHeightPx - vPadPx * 2f).coerceAtLeast(1f).toDp() }
-            val thumbOffsetDp = with(density) { (vPadPx + progressFraction * (trackHeightPx - vPadPx * 2f).coerceAtLeast(1f) - trackHeightPx / 2f).toDp() }
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = accent,
-                shadowElevation = 6.dp,
-                modifier = Modifier
-                    .offset(y = thumbOffsetDp.coerceIn(-(usableDp / 2f), usableDp / 2f))
-                    .padding(end = 2.dp)
-            ) {
-                Text(
-                    text = "${formatDurationMs(displayPosMs)} / ${formatDurationMs(totalMs)}",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = Color.White,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
+        fun yToFraction(y: Float): Float {
+            val usable = (trackHeightPx - edgePadPx * 2f).coerceAtLeast(1f)
+            return ((y - edgePadPx) / usable).coerceIn(0f, 1f)
         }
 
-        // Right-edge vertical scrubber line with 48.dp touch target width
-        Box(
-            modifier = Modifier
-                .width(48.dp)
-                .fillMaxHeight()
-                .onSizeChanged { trackHeightPx = it.height.toFloat().coerceAtLeast(1f) }
-                .pointerInput(voicePlayer.activeNoteId, totalMs) {
-                    detectTapGestures { offset ->
-                        val frac = yToFraction(offset.y)
-                        dragFraction = frac
-                        voicePlayer.seekToFraction(frac)
-                    }
-                }
-                .pointerInput(voicePlayer.activeNoteId, totalMs) {
-                    detectVerticalDragGestures(
-                        onDragStart = { offset ->
-                            isDragging = true
+        val trackBox: @Composable () -> Unit = {
+            Box(
+                modifier = Modifier
+                    .width(48.dp)
+                    .fillMaxHeight()
+                    .onSizeChanged { trackHeightPx = it.height.toFloat().coerceAtLeast(1f) }
+                    .pointerInput(voicePlayer.activeNoteId, totalMs, position) {
+                        detectTapGestures { offset ->
                             val frac = yToFraction(offset.y)
                             dragFraction = frac
                             voicePlayer.seekToFraction(frac)
-                        },
-                        onVerticalDrag = { change, _ ->
-                            change.consume()
-                            val frac = yToFraction(change.position.y)
-                            dragFraction = frac
-                            voicePlayer.seekToFraction(frac)
-                        },
-                        onDragEnd = { isDragging = false },
-                        onDragCancel = { isDragging = false }
-                    )
-                }
-                .testTag("vertical_audio_duration_bar"),
-            contentAlignment = Alignment.CenterEnd
-        ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .width(24.dp)
-                    .padding(end = 4.dp)
+                        }
+                    }
+                    .pointerInput(voicePlayer.activeNoteId, totalMs, position) {
+                        detectVerticalDragGestures(
+                            onDragStart = { offset ->
+                                isDragging = true
+                                val frac = yToFraction(offset.y)
+                                dragFraction = frac
+                                voicePlayer.seekToFraction(frac)
+                            },
+                            onVerticalDrag = { change, _ ->
+                                change.consume()
+                                val frac = yToFraction(change.position.y)
+                                dragFraction = frac
+                                voicePlayer.seekToFraction(frac)
+                            },
+                            onDragEnd = { isDragging = false },
+                            onDragCancel = { isDragging = false }
+                        )
+                    }
+                    .testTag("vertical_audio_duration_bar"),
+                contentAlignment = if (isLeft) Alignment.CenterStart else Alignment.CenterEnd
             ) {
-                val trackW = if (isDragging) 6.dp.toPx() else 4.5.dp.toPx()
-                val topY = vPadPx
-                val bottomY = (size.height - vPadPx).coerceAtLeast(topY + 1f)
-                val usableH = bottomY - topY
-                val centerX = size.width - trackW / 2f - 4.dp.toPx()
-                val fillBottomY = topY + usableH * progressFraction
-                val cr = CornerRadius(trackW / 2f, trackW / 2f)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(24.dp)
+                        .padding(start = if (isLeft) 4.dp else 0.dp, end = if (isLeft) 0.dp else 4.dp)
+                ) {
+                    val trackW = if (isDragging) 6.dp.toPx() else 4.5.dp.toPx()
+                    val topY = edgePadPx
+                    val bottomY = (size.height - edgePadPx).coerceAtLeast(topY + 1f)
+                    val usableH = bottomY - topY
+                    val centerX = if (isLeft) trackW / 2f + 4.dp.toPx() else size.width - trackW / 2f - 4.dp.toPx()
+                    val fillBottomY = topY + usableH * progressFraction
+                    val cr = CornerRadius(trackW / 2f, trackW / 2f)
 
-                // Outer subtle border track for crisp contrast on light and dark PDFs
-                drawRoundRect(
-                    color = Color.White.copy(alpha = 0.7f),
-                    topLeft = Offset(centerX - trackW / 2f - 1.dp.toPx(), topY - 1.dp.toPx()),
-                    size = Size(trackW + 2.dp.toPx(), usableH + 2.dp.toPx()),
-                    cornerRadius = CornerRadius(trackW, trackW)
-                )
-                // Background track
-                drawRoundRect(
-                    color = Color(0x6622262E),
-                    topLeft = Offset(centerX - trackW / 2f, topY),
-                    size = Size(trackW, usableH),
-                    cornerRadius = cr
-                )
-                // Elapsed duration fill
-                if (fillBottomY > topY) {
                     drawRoundRect(
-                        color = accent,
+                        color = Color.White.copy(alpha = 0.7f),
+                        topLeft = Offset(centerX - trackW / 2f - 1.dp.toPx(), topY - 1.dp.toPx()),
+                        size = Size(trackW + 2.dp.toPx(), usableH + 2.dp.toPx()),
+                        cornerRadius = CornerRadius(trackW, trackW)
+                    )
+                    drawRoundRect(
+                        color = Color(0x6622262E),
                         topLeft = Offset(centerX - trackW / 2f, topY),
-                        size = Size(trackW, (fillBottomY - topY).coerceAtLeast(trackW)),
+                        size = Size(trackW, usableH),
                         cornerRadius = cr
                     )
+                    if (fillBottomY > topY) {
+                        drawRoundRect(
+                            color = accent,
+                            topLeft = Offset(centerX - trackW / 2f, topY),
+                            size = Size(trackW, (fillBottomY - topY).coerceAtLeast(trackW)),
+                            cornerRadius = cr
+                        )
+                    }
+                    val thumbRadius = if (isDragging) 9.dp.toPx() else 6.5.dp.toPx()
+                    drawCircle(
+                        color = Color.White,
+                        radius = thumbRadius + 1.5.dp.toPx(),
+                        center = Offset(centerX, fillBottomY)
+                    )
+                    drawCircle(
+                        color = accent,
+                        radius = thumbRadius,
+                        center = Offset(centerX, fillBottomY)
+                    )
                 }
-                // Draggable thumb dot
-                val thumbRadius = if (isDragging) 9.dp.toPx() else 6.5.dp.toPx()
-                drawCircle(
-                    color = Color.White,
-                    radius = thumbRadius + 1.5.dp.toPx(),
-                    center = Offset(centerX, fillBottomY)
-                )
-                drawCircle(
+            }
+        }
+
+        val timePill: @Composable () -> Unit = {
+            if (isDragging) {
+                val usableDp = with(density) { (trackHeightPx - edgePadPx * 2f).coerceAtLeast(1f).toDp() }
+                val thumbOffsetDp = with(density) {
+                    (edgePadPx + progressFraction * (trackHeightPx - edgePadPx * 2f).coerceAtLeast(1f) - trackHeightPx / 2f).toDp()
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
                     color = accent,
-                    radius = thumbRadius,
-                    center = Offset(centerX, fillBottomY)
-                )
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .offset(y = thumbOffsetDp.coerceIn(-(usableDp / 2f), usableDp / 2f))
+                        .padding(horizontal = 2.dp)
+                ) {
+                    Text(
+                        text = "${formatDurationMs(displayPosMs)} / ${formatDurationMs(totalMs)}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = modifier
+                .fillMaxHeight()
+                .semantics {
+                    contentDescription = "Audio playback progress ${formatDurationMs(displayPosMs)} of ${formatDurationMs(totalMs)}"
+                },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isLeft) {
+                trackBox()
+                timePill()
+            } else {
+                timePill()
+                trackBox()
+            }
+        }
+    } else {
+        // Horizontal audio bar for TOP, BOTTOM, and CENTER positions
+        val isTop = position == AudioBarPosition.TOP
+        var trackWidthPx by remember { mutableFloatStateOf(1f) }
+
+        fun xToFraction(x: Float): Float {
+            val usable = (trackWidthPx - edgePadPx * 2f).coerceAtLeast(1f)
+            return ((x - edgePadPx) / usable).coerceIn(0f, 1f)
+        }
+
+        val trackBox: @Composable () -> Unit = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+                    .pointerInput(voicePlayer.activeNoteId, totalMs, position) {
+                        detectTapGestures { offset ->
+                            val frac = xToFraction(offset.x)
+                            dragFraction = frac
+                            voicePlayer.seekToFraction(frac)
+                        }
+                    }
+                    .pointerInput(voicePlayer.activeNoteId, totalMs, position) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                isDragging = true
+                                val frac = xToFraction(offset.x)
+                                dragFraction = frac
+                                voicePlayer.seekToFraction(frac)
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                val frac = xToFraction(change.position.x)
+                                dragFraction = frac
+                                voicePlayer.seekToFraction(frac)
+                            },
+                            onDragEnd = { isDragging = false },
+                            onDragCancel = { isDragging = false }
+                        )
+                    }
+                    .testTag("horizontal_audio_duration_bar"),
+                contentAlignment = when (position) {
+                    AudioBarPosition.TOP -> Alignment.TopCenter
+                    AudioBarPosition.BOTTOM -> Alignment.BottomCenter
+                    else -> Alignment.Center
+                }
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(24.dp)
+                        .padding(top = if (isTop) 4.dp else 0.dp, bottom = if (position == AudioBarPosition.BOTTOM) 4.dp else 0.dp)
+                ) {
+                    val trackH = if (isDragging) 6.dp.toPx() else 4.5.dp.toPx()
+                    val leftX = edgePadPx
+                    val rightX = (size.width - edgePadPx).coerceAtLeast(leftX + 1f)
+                    val usableW = rightX - leftX
+                    val centerY = when (position) {
+                        AudioBarPosition.TOP -> trackH / 2f + 4.dp.toPx()
+                        AudioBarPosition.BOTTOM -> size.height - trackH / 2f - 4.dp.toPx()
+                        else -> size.height / 2f
+                    }
+                    val fillRightX = leftX + usableW * progressFraction
+                    val cr = CornerRadius(trackH / 2f, trackH / 2f)
+
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.7f),
+                        topLeft = Offset(leftX - 1.dp.toPx(), centerY - trackH / 2f - 1.dp.toPx()),
+                        size = Size(usableW + 2.dp.toPx(), trackH + 2.dp.toPx()),
+                        cornerRadius = CornerRadius(trackH, trackH)
+                    )
+                    drawRoundRect(
+                        color = Color(0x6622262E),
+                        topLeft = Offset(leftX, centerY - trackH / 2f),
+                        size = Size(usableW, trackH),
+                        cornerRadius = cr
+                    )
+                    if (fillRightX > leftX) {
+                        drawRoundRect(
+                            color = accent,
+                            topLeft = Offset(leftX, centerY - trackH / 2f),
+                            size = Size((fillRightX - leftX).coerceAtLeast(trackH), trackH),
+                            cornerRadius = cr
+                        )
+                    }
+                    val thumbRadius = if (isDragging) 9.dp.toPx() else 6.5.dp.toPx()
+                    drawCircle(
+                        color = Color.White,
+                        radius = thumbRadius + 1.5.dp.toPx(),
+                        center = Offset(fillRightX, centerY)
+                    )
+                    drawCircle(
+                        color = accent,
+                        radius = thumbRadius,
+                        center = Offset(fillRightX, centerY)
+                    )
+                }
+            }
+        }
+
+        val timePill: @Composable () -> Unit = {
+            if (isDragging) {
+                val usableDp = with(density) { (trackWidthPx - edgePadPx * 2f).coerceAtLeast(1f).toDp() }
+                val thumbOffsetDp = with(density) {
+                    (edgePadPx + progressFraction * (trackWidthPx - edgePadPx * 2f).coerceAtLeast(1f) - trackWidthPx / 2f).toDp()
+                }
+                val maxShift = (usableDp / 2f - 36.dp).coerceAtLeast(0.dp)
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = accent,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .offset(x = thumbOffsetDp.coerceIn(-maxShift, maxShift))
+                        .padding(vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "${formatDurationMs(displayPosMs)} / ${formatDurationMs(totalMs)}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .semantics {
+                    contentDescription = "Audio playback progress ${formatDurationMs(displayPosMs)} of ${formatDurationMs(totalMs)}"
+                },
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (isTop) {
+                trackBox()
+                timePill()
+            } else {
+                timePill()
+                trackBox()
             }
         }
     }

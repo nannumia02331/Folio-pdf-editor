@@ -470,6 +470,10 @@ class FolioViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepo.setDefaultVoiceShowCircle(showCircle) }
     }
 
+    fun setAudioBarPosition(position: com.example.model.AudioBarPosition) {
+        viewModelScope.launch { prefsRepo.setAudioBarPosition(position) }
+    }
+
     fun setDefaultTextFontPath(path: String) {
         viewModelScope.launch { prefsRepo.setDefaultTextFontPath(path) }
     }

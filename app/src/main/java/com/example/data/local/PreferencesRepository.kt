@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppLanguage
+import com.example.model.AudioBarPosition
 import com.example.model.CommentBadgeColors
 import com.example.model.CommentIconStyle
 import com.example.model.CompressionPreset
@@ -42,6 +43,7 @@ data class UserPreferences(
     val defaultVoiceColorArgb: Long = VoiceBadgeColors.first(),
     val defaultVoiceSizeRatio: Float = 0.09f,
     val defaultVoiceShowCircle: Boolean = true,
+    val audioBarPosition: AudioBarPosition = AudioBarPosition.RIGHT,
     val defaultTextFontPath: String = "",
     val defaultCommentFontPath: String = "",
     val toolbarOrder: List<String> = emptyList(),
@@ -67,6 +69,7 @@ class PreferencesRepository(private val context: Context) {
         val VOICE_COLOR = longPreferencesKey("voice_color")
         val VOICE_SIZE = floatPreferencesKey("voice_size_ratio")
         val VOICE_SHOW_CIRCLE = booleanPreferencesKey("voice_show_circle")
+        val AUDIO_BAR_POSITION = stringPreferencesKey("audio_bar_position")
         val TEXT_FONT_PATH = stringPreferencesKey("text_font_path")
         val COMMENT_FONT_PATH = stringPreferencesKey("comment_font_path")
         val TOOLBAR_ORDER = stringPreferencesKey("toolbar_order")
@@ -97,6 +100,7 @@ class PreferencesRepository(private val context: Context) {
             defaultVoiceColorArgb = prefs[Keys.VOICE_COLOR] ?: VoiceBadgeColors.first(),
             defaultVoiceSizeRatio = (prefs[Keys.VOICE_SIZE] ?: 0.09f).coerceIn(0.028f, 0.28f),
             defaultVoiceShowCircle = prefs[Keys.VOICE_SHOW_CIRCLE] ?: true,
+            audioBarPosition = AudioBarPosition.fromName(prefs[Keys.AUDIO_BAR_POSITION]),
             defaultTextFontPath = prefs[Keys.TEXT_FONT_PATH].orEmpty(),
             defaultCommentFontPath = prefs[Keys.COMMENT_FONT_PATH].orEmpty(),
             toolbarOrder = prefs[Keys.TOOLBAR_ORDER]
@@ -158,6 +162,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setDefaultVoiceShowCircle(showCircle: Boolean) {
         context.folioDataStore.edit { it[Keys.VOICE_SHOW_CIRCLE] = showCircle }
+    }
+
+    suspend fun setAudioBarPosition(position: AudioBarPosition) {
+        context.folioDataStore.edit { it[Keys.AUDIO_BAR_POSITION] = position.name }
     }
 
     suspend fun setDefaultTextFontPath(path: String) {
